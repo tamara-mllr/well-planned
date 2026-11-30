@@ -79,6 +79,9 @@ table.mini{border-collapse:collapse;margin-top:6px;font-size:13px;width:100%}tab
 .tgroup .th{font-size:12px;color:var(--muted);font-weight:500;margin-top:2px}
 .tgroup.now .th{color:var(--accent)}
 .tgroup.late .th{color:#d44c47}
+.tgroup.watch{background:var(--warn);color:var(--warntext);border-radius:6px;padding:6px 8px}
+.tgroup.watch .th{color:var(--warntext)}
+.tgroup.watch a{color:inherit}
 .calbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:13px;color:var(--muted);margin:-4px 0 10px}
 .calbar .btn{font-size:12.5px;padding:2px 8px}
 .calsetup{width:100%}
@@ -157,7 +160,7 @@ const COLORS = {Planned:'blue',Running:'yellow',Done:'green',Cancelled:'gray','D
   OK:'green',Low:'yellow',Out:'red','Make new':'orange',
   'Cell culture':'green',Microfabrication:'gray',Microfluidics:'blue',Differentiation:'purple',Staining:'pink','Live imaging':'yellow','Flow cytometry':'orange','Molecular biology':'brown',Treatment:'red',
   'Primary antibody':'blue','Secondary antibody':'purple','Dye / stain':'pink','Chemical / buffer':'gray','Medium / supplement':'green','Drug / treatment':'red','Plasmid / virus':'orange',Kit:'brown',Consumable:'yellow',
-  Open:'blue','In progress':'yellow',Waiting:'purple',High:'red',Medium:'orange','Low prio':'gray',Email:'blue',Slack:'purple',Manual:'gray',Paper:'green',Latest:'blue'};
+  Open:'blue','In progress':'yellow',Waiting:'purple',High:'red',Medium:'orange','Low prio':'gray','Watch out':'orange','To-do':'gray',Email:'blue',Slack:'purple',Manual:'gray',Paper:'green',Latest:'blue'};
 
 /* Each "database" and its properties. t = type: text, date, number, select, long, rel (one link), rels (many links) */
 const SCHEMA = {
@@ -201,8 +204,9 @@ const SCHEMA = {
     {k:'reagents',t:'rels',l:'Reagents needed',c:'reagents'},
     {k:'controls',t:'long',l:'Standard controls'},
     {k:'steps',t:'long',l:'Steps',ph:'1. ...\n2. ...',tall:true}]},
-  todos:{label:'To-dos',icon:'✅',one:'to-do',tabsBy:'status',cols:['title','status','priority','due','source','from'],fields:[
+  todos:{label:'To-dos',icon:'✅',one:'to-do',tabsBy:'status',cols:['title','kind','status','priority','due','source','from'],fields:[
     {k:'title',t:'text',l:'To-do'},
+    {k:'kind',t:'select',l:'Kind',o:['To-do','Watch out']},
     {k:'status',t:'select',l:'Status',o:['Open','In progress','Waiting','Done']},
     {k:'priority',t:'select',l:'Priority',o:['High','Medium','Low prio']},
     {k:'due',t:'date',l:'Due'},
@@ -461,21 +465,24 @@ function paperSuggestions(mon){
 function todoPanel(mon){
   const pr={High:0,Medium:1,'Low prio':2}, today=iso(new Date()), wk=iso(mon), sun=iso(addDays(mon,6));
   const sort=a=>a.sort((x,y)=>(x.status==='Done')-(y.status==='Done')||(pr[x.priority]??3)-(pr[y.priority]??3));
-  const item=t=>`<div class="todo ${t.status==='Done'?'done':''}"><input type="checkbox" data-todo="${t.id}" ${t.status==='Done'?'checked':''} aria-label="Done"><div><a href="#" data-open="todos:${t.id}">${esc(t.title||'Untitled')}</a>${t.priority==='High'?' '+tag('High'):''}${t.autoFor&&t.due&&t.status!=='Done'?` <a class="hint" href="${gcalTodo(t)}" target="_blank" rel="noopener" title="Add to Google Calendar">📅</a>`:''}${/^https:\/\//.test(t.link||'')?` <a class="hint" href="${esc(t.link)}" target="_blank" rel="noopener">↗</a>`:''}</div></div>`;
+  const item=t=>`<div class="todo ${t.status==='Done'?'done':''}"><input type="checkbox" data-todo="${t.id}" ${t.status==='Done'?'checked':''} aria-label="Done"><div>${t.source==='Slack'?'<span title="From Slack">💬</span> ':t.source==='Email'?'<span title="From email">✉️</span> ':''}<a href="#" data-open="todos:${t.id}">${esc(t.title||'Untitled')}</a>${t.priority==='High'&&t.kind!=='Watch out'?' '+tag('High'):''}${t.kind==='Watch out'&&t.due?` <span class="hint">${esc(t.due.slice(8))}.${esc(String(+t.due.slice(5,7)))}.</span>`:''}${t.kind==='Watch out'&&t.from?` <span class="hint">· ${esc(t.from)}</span>`:''}${t.autoFor&&t.due&&t.status!=='Done'?` <a class="hint" href="${gcalTodo(t)}" target="_blank" rel="noopener" title="Add to Google Calendar">📅</a>`:''}${/^https:\/\//.test(t.link||'')?` <a class="hint" href="${esc(t.link)}" target="_blank" rel="noopener">↗</a>`:''}</div></div>`;
   const group=(label,list,cls='')=>list.length?`<div class="tgroup ${cls}"><div class="th">${label}</div>${sort(list).map(item).join('')}</div>`:'';
-  const overdue=DB.todos.filter(t=>t.status!=='Done'&&t.due&&t.due<wk&&wk<=today);
-  let html=group('Overdue',overdue,'late');
+  /* "Watch out" items (heads-ups from email/Slack) stay on top until ticked off or their date has passed */
+  const watch=DB.todos.filter(t=>t.kind==='Watch out'&&t.status!=='Done'&&!(t.due&&t.due<today));
+  const todos=DB.todos.filter(t=>t.kind!=='Watch out');
+  const overdue=todos.filter(t=>t.status!=='Done'&&t.due&&t.due<wk&&wk<=today);
+  let html=group('⚠️ Watch out',watch,'watch')+group('Overdue',overdue,'late');
   const sugg=paperSuggestions(mon);
-  for(let i=0;i<7;i++){const d=addDays(mon,i),ds=iso(d), list=DB.todos.filter(t=>t.due===ds), sg=sugg[ds]||[];
+  for(let i=0;i<7;i++){const d=addDays(mon,i),ds=iso(d), list=todos.filter(t=>t.due===ds), sg=sugg[ds]||[];
     const label=`${d.toLocaleDateString(undefined,{weekday:'short'})} ${d.getDate()}.${d.getMonth()+1}.${ds===today?' · today':''}`;
     if(list.length||sg.length)html+=`<div class="tgroup ${ds===today?'now':''}"><div class="th">${label}</div>${sort(list).map(item).join('')}${sg.length?`<div class="sugg"><div class="hint">📝 Free day: paper</div>${sg.map(item).join('')}</div>`:''}</div>`}
-  html+=group('No date',DB.todos.filter(t=>!t.due&&t.status!=='Done'&&t.source!=='Paper'));
-  const open=DB.todos.filter(t=>t.status!=='Done').length;
+  html+=group('No date',todos.filter(t=>!t.due&&t.status!=='Done'&&t.source!=='Paper'));
+  const open=todos.filter(t=>t.status!=='Done').length;
   const def=today>=wk&&today<=sun?today:wk;
   const opts=[...Array(7)].map((_,i)=>{const ds=iso(addDays(mon,i));return `<option value="${ds}" ${ds===def?'selected':''}>${addDays(mon,i).toLocaleDateString(undefined,{weekday:'short',day:'numeric'})}</option>`}).join('')+'<option value="">No date</option>';
   return `<aside class="tpanel"><div class="tphead"><b>✅ To-dos</b><span class="hint">${open} open</span></div>
     <div class="tpadd"><input id="todonew" placeholder="Add a to-do, press Enter"><select id="tododay" aria-label="Day">${opts}</select></div>
-    ${html||'<div class="hint">Nothing yet. Add one above, or import the daily to-do file with “Import backup”.</div>'}</aside>`;
+    ${html||'<div class="hint">Nothing yet. Add one above, or import the daily to-do file (email + Slack) with “Import backup”.</div>'}</aside>`;
 }
 /* ============ Paper page ============ */
 function paperPage(){
