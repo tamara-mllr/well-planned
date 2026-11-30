@@ -151,8 +151,20 @@ textarea.block{width:100%;min-height:90px;border:1px solid var(--line);border-ra
 .chip{overflow-wrap:anywhere;background:var(--purple);border-radius:999px;padding:0 6px;font-size:12.5px;display:flex;gap:4px;align-items:center}
 .chip button{border:0;background:none;cursor:pointer;color:var(--muted);padding:0}
 .hint{font-size:12px;color:var(--muted)}
+.sbsearch{position:relative;margin:0 2px 8px}
+.sbsearch input{width:100%;border:1px solid #d9ccf7;border-radius:8px;padding:5px 10px 5px 30px;background:#fff}
+.sbsearch input:focus{outline:2px solid var(--accent2);outline-offset:-1px}
+.sbsearch span{position:absolute;left:9px;top:50%;transform:translateY(-50%);font-size:13px;opacity:.6;pointer-events:none}
+.sres{display:flex;flex-direction:column;gap:6px}
+.hit{display:flex;gap:10px;align-items:center;background:#fff;border-radius:10px;padding:8px 12px;box-shadow:var(--shadow);cursor:pointer}
+.hit:hover{background:var(--hover)}
+.hit .hs{font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
+mark{background:#fde68a;color:inherit;border-radius:3px;padding:0 1px}
+.thumb{width:44px;height:44px;object-fit:cover;border-radius:6px;display:block;background:#111;flex:none}
+.thumbbig{max-width:100%;max-height:280px;border-radius:10px;display:block;background:#111;margin:4px 0 6px}
 @media (max-width:760px){
   body{flex-direction:column}
+  .sbsearch{min-width:170px;margin:0}
   #sb{width:100%;height:auto;position:static;flex-direction:row;overflow-x:auto;padding:8px 16px;border-right:0;border-bottom:1px solid var(--line)}
   #sb .ws,.sbsec{display:none}
   .nav{width:auto;white-space:nowrap}
@@ -183,7 +195,8 @@ const COLORS = {Planned:'blue',Running:'yellow',Done:'green',Cancelled:'gray','D
   OK:'green',Low:'yellow',Out:'red','Make new':'orange',
   'Cell culture':'green',Microfabrication:'gray',Microfluidics:'blue',Differentiation:'purple',Staining:'pink','Live imaging':'yellow','Flow cytometry':'orange','Molecular biology':'brown',Treatment:'red',
   'Primary antibody':'blue','Secondary antibody':'purple','Dye / stain':'pink','Chemical / buffer':'gray','Medium / supplement':'green','Drug / treatment':'red','Plasmid / virus':'orange',Kit:'brown',Consumable:'yellow',
-  Open:'blue','In progress':'yellow',Waiting:'purple',High:'red',Medium:'orange','Low prio':'gray','Watch out':'orange','To-do':'gray',Email:'blue',Slack:'purple',Manual:'gray',Paper:'green',Latest:'blue'};
+  Open:'blue','In progress':'yellow',Waiting:'purple',High:'red',Medium:'orange','Low prio':'gray','Watch out':'orange','To-do':'gray',Email:'blue',Slack:'purple',Manual:'gray',Paper:'green',Latest:'blue',
+  Fixed:'blue',Stained:'pink',Imaged:'purple',Analysed:'green','Used up':'gray','Frozen stock':'purple','Lysate / RNA':'brown',Other:'gray'};
 
 /* Each "database" and its properties. t = type: text, date, number, select, long, rel (one link), rels (many links) */
 const SCHEMA = {
@@ -199,6 +212,24 @@ const SCHEMA = {
     {k:'controls',t:'long',l:'Controls',ph:'e.g. untreated, secondary-only, single stains for bleed-through...'},
     {k:'deviations',t:'long',l:'Deviations from protocol',ph:'What did you do differently? Why?'},
     {k:'results',t:'long',l:'Results and notes',ph:'Where are the images saved? Segmentation / quantification notes...'}]},
+  samples:{label:'Samples',icon:'🧊',one:'sample',tabsBy:'type',cols:['title','thumb','status','cell','condition','fixdate','stains','location'],fields:[
+    {k:'title',t:'text',l:'Sample ID'},
+    {k:'type',t:'select',l:'Type',o:['Fixed','Frozen stock','Lysate / RNA','Other']},
+    {k:'status',t:'select',l:'Status',o:['Fixed','Stained','Imaged','Analysed','Used up','Discarded']},
+    {k:'experiment',t:'rel',l:'Experiment',c:'experiments'},
+    {k:'cell',t:'rel',l:'Cell line',c:'cells'},
+    {k:'condition',t:'text',l:'Condition',ph:'e.g. CHIR 6 µM, untreated control'},
+    {k:'timepoint',t:'text',l:'Day / time point',ph:'e.g. day 2'},
+    {k:'fixdate',t:'date',l:'Fixed on'},
+    {k:'fixative',t:'text',l:'Fixation',ph:'e.g. 4% PFA, 30 min RT'},
+    {k:'stains',t:'rels',l:'Antibodies / stains',c:'reagents'},
+    {k:'format',t:'text',l:'Format',ph:'e.g. droplets in 8-well ibidi, coverslip'},
+    {k:'location',t:'text',l:'Storage location',ph:'e.g. 4 °C fridge 2, box B, slot 3'},
+    {k:'imaged',t:'date',l:'Imaged on'},
+    {k:'microscope',t:'text',l:'Microscope'},
+    {k:'images',t:'text',l:'Image folder / link',ph:'e.g. \\\\server\\data\\2026-11 or a cloud link'},
+    {k:'thumb',t:'thumb',l:'Preview'},
+    {k:'notes',t:'long',l:'Imaging and analysis notes',ph:'Channels, settings, segmentation / quantification results...'}]},
   cells:{label:'Cell lines',icon:'🧫',one:'cell line',cols:['title','status','markers','passage','split','ratio','vessel'],fields:[
     {k:'title',t:'text',l:'Cell line'},
     {k:'status',t:'select',l:'Status',o:['Growing','Ready','Frozen','Discarded']},
@@ -356,6 +387,7 @@ let view='week', weekOffset=0, peekRef=null, tabSel={};
 function sidebar(){
   const item=(v,ic,l)=>`<button class="nav ${view===v?'on':''}" data-v="${v}"><span class="ic">${ic}</span>${l}</button>`;
   $('#sb').innerHTML=`<div class="ws"><span class="logo">W</span>WellPlanned</div>
+    <div class="sbsearch"><span>🔍</span><input id="search" type="search" placeholder="Search everything" aria-label="Search everything" value="${esc(q)}"></div>
     ${item('week','📅','This week')}
     ${item('paper','📝','Paper')}
     <div class="sbsec">Databases</div>
@@ -367,10 +399,11 @@ function sidebar(){
       <button class="nav" id="exp"><span class="ic">⬇</span>Export backup</button>
       <button class="nav" id="imp"><span class="ic">⬆</span>Import backup</button>
     </div>`;
-  document.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{view=b.dataset.v;render()});
+  document.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{view=b.dataset.v;q='';render()});
+  $('#search').oninput=e=>runSearch(e.target.value);
   $('#exp').onclick=exportData; $('#imp').onclick=()=>$('#importfile').click();
 }
-function pageHtml(){return view==='week'?weekPage():view==='paper'?paperPage():tablePage(view)}
+function pageHtml(){return view==='search'?searchPage():view==='week'?weekPage():view==='paper'?paperPage():tablePage(view)}
 function render(){sidebar(); $('#main').innerHTML = pageHtml(); bindMain(); if(view==='paper')listFiles()}
 
 /* ============ Week page ============ */
@@ -566,6 +599,7 @@ function cell(f,r){
   if(f.t==='select')return tag(v);
   if(f.t==='date')return esc(nice(v));
   if(f.t==='rel')return link(f.c,v);
+  if(f.t==='thumb')return v?`<img class="thumb" src="${esc(v)}" alt="">`:'';
   if(f.t==='rels'){const a=v||[];return a.slice(0,3).map(id=>link(f.c,id)).join('')+(a.length>3?`<span class="hint">+${a.length-3} more</span>`:'')}
   return esc(v);
 }
@@ -573,6 +607,7 @@ function tablePage(c){
   const s=SCHEMA[c], cols=s.cols?s.cols.map(k=>s.fields.find(f=>f.k===k)):s.fields.filter(f=>f.t!=='long').slice(0,6);
   let rows=[...DB[c]], tabs='';
   if(c==='experiments'||c==='splits')rows.sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+  else if(c==='samples')rows.sort((a,b)=>(b.fixdate||'').localeCompare(a.fixdate||'')||(a.title||'').localeCompare(b.title||''));
   else rows.sort((a,b)=>(a.title||'').localeCompare(b.title||''));
   if(s.tabsBy){const f=s.fields.find(f=>f.k===s.tabsBy), cur=tabSel[c]||'';
     const count=o=>DB[c].filter(r=>(r[s.tabsBy]||'')===o).length;
@@ -595,7 +630,10 @@ function openPeek(c,id){
     else if(f.t==='rels'){const cur=r[f.k]||[];
       input=`<div class="chips">${cur.map(id=>{const o=byId(f.c,id);return o?`<span class="chip">${esc(o.title||'Untitled')}<button data-unlink="${f.k}:${id}" title="Remove">×</button></span>`:''}).join('')}
         <select data-link="${f.k}" style="width:auto"><option value="">+ add</option>${DB[f.c].filter(o=>!cur.includes(o.id)).map(o=>`<option value="${o.id}">${esc(o.title||'Untitled')}</option>`).join('')}</select></div>`}
-    else input=`<input data-f="${f.k}" type="${f.t==='date'?'date':f.t==='number'?'number':'text'}" value="${esc(r[f.k])}" placeholder="${esc(f.ph||'Empty')}">`;
+    else if(f.t==='thumb')input=`<div>${r.thumb?`<img class="thumbbig" src="${esc(r.thumb)}" alt="Preview of ${esc(r.title||'sample')}">`:''}
+        <label class="btn" style="cursor:pointer">${r.thumb?'Replace':'+ Add'} preview<input type="file" id="thumbfile" accept="image/png,image/jpeg,image/webp,image/gif" hidden></label>
+        ${r.thumb?'<button class="ghost" id="thumbdel">Remove</button>':''}<div class="hint" id="thumbmsg">A small PNG/JPG snapshot (e.g. a max projection saved from Fiji). It is shrunk to a thumbnail; the real images stay in your image folder.</div></div>`;
+    else input=`<input data-f="${f.k}" type=""${f.t==='date'?'date':f.t==='number'?'number':'text'}" value="${esc(r[f.k])}" placeholder="${esc(f.ph||'Empty')}">`;
     return `<div class="prop"><label>${esc(f.l)}</label>${input}</div>`}).join('');
   const longs=s.fields.filter(f=>f.t==='long').map(f=>`<div class="lbl">${esc(f.l)}</div><textarea class="block" data-f="${f.k}" style="${f.tall?'min-height:420px':''}" placeholder="${esc(f.ph||'')}">${esc(r[f.k])}</textarea>`).join('');
   let extra='';
@@ -615,6 +653,14 @@ function openPeek(c,id){
         <div style="margin-top:8px"><button class="btn" id="planics">📅 Add medium changes to Google Calendar</button></div>
         <div class="hint">Downloads a calendar file. In Google Calendar: ⚙ Settings → Import & export → Import, pick the file. Nothing goes into your calendar until you import it.</div></div></div>`}}
   }
+  if(c==='experiments'){const ss=DB.samples.filter(x=>x.experiment===id);
+    extra+=`<div class="callout c-blue"><span>🧊</span><div style="flex:1"><b>Samples from this experiment</b>
+      ${ss.length?`<ul class="plain">${ss.map(x=>`<li><a href="#" data-peek="samples:${x.id}">${esc(x.title||'Untitled')}</a> ${tag(x.status)}${x.location?` <span class="hint">· ${esc(x.location)}</span>`:''}</li>`).join('')}</ul>`:'<div class="hint">None yet. Add the fixed samples so you can find them (and their images) later.</div>'}
+      <div style="margin-top:6px"><button class="btn" id="newsample">+ Add a sample</button></div></div></div>`}
+  if(c==='samples'&&r.images){const web=/^https?:\/\//i.test(r.images.trim());
+    extra+=`<div class="callout"><span>🖼️</span><div style="flex:1;min-width:0"><b>Images</b><div style="overflow-wrap:anywhere">${esc(r.images)}</div>
+      <div style="margin-top:6px">${web?`<a class="btn" href="${esc(r.images.trim())}" target="_blank" rel="noopener">Open ↗</a> `:''}<button class="btn" id="copyimg">Copy ${web?'link':'path'}</button></div>
+      ${web?'':'<div class="hint">Browsers cannot open folders on your computer or the lab server directly. Copy the path and paste it into Explorer / Finder or Fiji.</div>'}</div></div>`}
   if(c==='cells'){const hist=DB.splits.filter(x=>x.cell===id).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
     const since=r.split?Math.round((new Date(iso(new Date()))-parse(r.split))/864e5):null;
     extra=`<div class="callout"><span>📈</span><div style="flex:1"><b>Splitting</b> ${since!==null?`<span class="hint">· ${since} day${since===1?'':'s'} since last split</span>`:''}
@@ -641,6 +687,13 @@ function openPeek(c,id){
   $('#peekin').querySelectorAll('[data-peek]').forEach(el=>el.onclick=e=>{e.preventDefault();const [cc,ii]=el.dataset.peek.split(':');openPeek(cc,ii)});
   if($('#logsplit'))$('#logsplit').onclick=()=>{const sp={id:uid(),title:(r.title||'Cells')+' split '+nice(iso(new Date())),cell:id,date:iso(new Date()),ratio:r.ratio||'',passage:r.passage!==''&&r.passage!=null?Number(r.passage)+1:'',vessel:r.vessel||''};
     DB.splits.push(sp);syncCell(id);save();refreshMain();openPeek('splits',sp.id)};
+  if($('#newsample'))$('#newsample').onclick=()=>{const n=DB.samples.filter(x=>x.experiment===id).length+1;
+    newRow('samples',{title:(r.title||'Sample')+' #'+n,type:'Fixed',status:'Fixed',experiment:id,cell:(r.cells||[])[0]||'',fixdate:r.date||''})};
+  if($('#copyimg'))$('#copyimg').onclick=()=>{const b=$('#copyimg');navigator.clipboard.writeText(r.images.trim()).then(()=>{b.textContent='Copied ✓'},()=>{b.textContent='Copy failed, select the text above'})};
+  if($('#thumbfile'))$('#thumbfile').onchange=e=>{const f=e.target.files[0];if(f)makeThumb(f).then(d=>{const old=r.thumb;r.thumb=d;
+      try{localStorage.setItem(STORE_KEY,JSON.stringify(DB))}catch(err){r.thumb=old;$('#thumbmsg').textContent='The browser storage is full, so the preview was not saved. Remove some previews or keep only the image link.';return}
+      save();refreshMain();openPeek(c,id)},()=>{$('#thumbmsg').textContent='This file could not be read. Browsers cannot show TIFF/CZI/ND2 files: save a PNG or JPG snapshot first (in Fiji: File → Save As → PNG).'})};
+  if($('#thumbdel'))$('#thumbdel').onclick=()=>{delete r.thumb;save();refreshMain();openPeek(c,id)};
   $('#del').onclick=()=>{DB[c]=DB[c].filter(x=>x.id!==id);if(c==='splits'&&r.cell)syncCell(r.cell);save();closePeek();render()};
   $('#dup').onclick=()=>{const copy=JSON.parse(JSON.stringify(r));copy.id=uid();copy.title=(r.title||'Untitled')+' (copy)';if(c==='experiments'){copy.status='Planned';copy.deviations='';copy.results=''}DB[c].push(copy);save();render();openPeek(c,copy.id)};
 }
@@ -672,9 +725,49 @@ function bindMain(){
   const tn=$('#todonew');if(tn)tn.onkeydown=e=>{if(e.key!=='Enter'||!tn.value.trim())return;const day=$('#tododay').value;
     DB.todos.push({id:uid(),title:tn.value.trim(),status:'Open',source:'Manual',due:day});save();refreshMain();const n=$('#todonew');if(n)n.focus();if($('#tododay'))$('#tododay').value=day};
   m.querySelectorAll('[data-newday]').forEach(el=>el.onclick=()=>newRow('experiments',{date:el.dataset.newday}));
+  m.querySelectorAll('[data-gowk]').forEach(el=>el.onclick=()=>{weekOffset=Math.round((parse(el.dataset.gowk)-mondayOf(new Date()))/(7*864e5));view='week';q='';render()});
   m.querySelectorAll('[data-wk]').forEach(el=>el.onclick=()=>{const v=+el.dataset.wk;weekOffset=v?weekOffset+v:0;render()});
   const n=$('#wknotes'); if(n)n.oninput=()=>{const wk=iso(addDays(mondayOf(new Date()),weekOffset*7));(DB.weeks[wk]||={}).notes=n.value;save()};
 }
+
+/* small preview: shrink to max 320 px and store as JPEG text (roughly 10-40 KB) */
+function makeThumb(file){return new Promise((res,rej)=>{const u=URL.createObjectURL(file),img=new Image();
+  img.onload=()=>{const k=Math.min(1,320/Math.max(img.width,img.height)),cv=document.createElement('canvas');cv.width=Math.round(img.width*k);cv.height=Math.round(img.height*k);
+    cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);URL.revokeObjectURL(u);res(cv.toDataURL('image/jpeg',.75))};
+  img.onerror=()=>{URL.revokeObjectURL(u);rej()};img.src=u})}
+
+/* ============ Search ============ */
+let q='';
+function fieldText(f,v){if(v==null||v==='')return '';
+  if(f.t==='rel')return byId(f.c,v)?.title||'';
+  if(f.t==='rels')return (v||[]).map(id=>byId(f.c,id)?.title||'').filter(Boolean).join(', ');
+  if(f.t==='date')return v+' '+nice(v);
+  return String(v)}
+function hilite(text,terms){const re=new RegExp('('+terms.map(t=>t.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')+')','gi');
+  return String(text).split(re).map((p,i)=>i%2?'<mark>'+esc(p)+'</mark>':esc(p)).join('')}
+function snippet(text,terms){const t=String(text).replace(/\s+/g,' '),l=t.toLowerCase();let i=Math.min(...terms.map(x=>{const j=l.indexOf(x);return j<0?1e9:j}));
+  if(i===1e9)i=0;const a=Math.max(0,i-50);return (a?'…':'')+t.slice(a,a+140)+(a+140<t.length?'…':'')}
+function searchPage(){
+  const terms=q.toLowerCase().split(/\s+/).filter(Boolean);
+  const groups=Object.entries(SCHEMA).map(([c,s])=>{
+    const hits=DB[c].map(r=>{const parts=s.fields.filter(f=>f.t!=='thumb').map(f=>[f,fieldText(f,r[f.k])]).filter(x=>x[1]);
+      const hay=parts.map(x=>x[1]).join(' \n ').toLowerCase();if(!terms.every(t=>hay.includes(t)))return null;
+      const title=(r.title||'').toLowerCase(), score=terms.filter(t=>title.includes(t)).length;
+      const other=parts.filter(([f,t])=>f.k!=='title'&&terms.some(x=>t.toLowerCase().includes(x)));
+      const st=s.fields.find(f=>f.k==='status'&&f.t==='select');
+      return {r,score,html:`<div class="hit" data-open="${c}:${r.id}">${r.thumb?`<img class="thumb" src="${esc(r.thumb)}" alt="">`:''}<div style="min-width:0">
+        <div><b>${hilite(r.title||'Untitled',terms)}</b> ${st?tag(r.status):''}</div>
+        ${other.slice(0,2).map(([f,t])=>`<div class="hs">${esc(f.l)}: ${hilite(snippet(t,terms),terms)}</div>`).join('')}</div></div>`}}).filter(Boolean).sort((a,b)=>b.score-a.score);
+    return hits.length?`<h2>${s.icon} ${esc(s.label)} <span class="hint">${hits.length}</span></h2><div class="sres">${hits.map(h=>h.html).join('')}</div>`:''}).join('');
+  const weeks=Object.entries(DB.weeks).filter(([w,v])=>v.notes&&terms.every(t=>v.notes.toLowerCase().includes(t))).sort((a,b)=>b[0].localeCompare(a[0]))
+    .map(([w,v])=>`<div class="hit" data-gowk="${w}"><div style="min-width:0"><b>Week ${isoWeek(parse(w))} notes</b> <span class="hint">from ${nice(w)}</span><div class="hs">${hilite(snippet(v.notes,terms),terms)}</div></div></div>`).join('');
+  const all=groups+(weeks?`<h2>📅 Week notes</h2><div class="sres">${weeks}</div>`:'');
+  return `<div class="page"><div class="pico">🔍</div><h1>Search</h1>
+    <div class="sub">Looking through samples, experiments, cell lines, protocols, reagents, to-dos and week notes. Every word you type must appear somewhere in the entry.</div>
+    ${all||`<div class="callout"><span>🤷</span><div>Nothing found for “${esc(q)}”.</div></div>`}</div>`}
+function runSearch(v){q=v;if(q.trim())view='search';else if(view==='search')view='week';
+  document.querySelectorAll('[data-v]').forEach(b=>b.classList.toggle('on',b.dataset.v===view));
+  $('#main').innerHTML=pageHtml();bindMain();$('#main').scrollTop=0}
 
 /* ============ Backup ============ */
 function exportData(){
@@ -694,7 +787,9 @@ function mergeImport(d){
   $('#main').insertAdjacentHTML('afterbegin',`<div class="page" style="padding-bottom:0"><div class="callout"><span>✅</span><div>Imported ${added} new entries${updated?` and updated ${updated} existing ones`:''}.</div></div></div>`);
 }
 $('#importfile').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)return;f.text().then(t=>{try{if(/^\uFEFF?BEGIN:VCALENDAR/.test(t)){importEvents(parseICS(t),'ics');return}const d=JSON.parse(t.replace(/^\uFEFF/,''));if(Array.isArray(d.events)){importEvents(d.events,d.eventsSource||'google',d.eventsRange);if(!Object.keys(SCHEMA).some(k=>Array.isArray(d[k])))return}const known=Object.keys(SCHEMA).some(k=>Array.isArray(d[k]));if(!known)throw 0;if(d.wellplannedImport||!d.experiments){mergeImport(d);return}DB=d;for(const k of Object.keys(SCHEMA))DB[k]||=[];DB.weeks||={};save();closePeek();render()}catch(err){$('#main').insertAdjacentHTML('afterbegin','<div class="page" style="padding-bottom:0"><div class="callout warn">That file is not a WellPlanned backup or import file. If it should be, reload the page with Ctrl+F5 and try again.</div></div>')}})};
-document.addEventListener('keydown',e=>{if(e.key==='Escape')closePeek()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closePeek();
+  const typing=/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName||'');
+  if((e.key==='/'&&!typing)||((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k')){e.preventDefault();$('#search').focus();$('#search').select()}});
 
 render();
 /* refresh the calendar silently when the page opens and the sign-in is still valid */
