@@ -88,7 +88,6 @@ table.mini{border-collapse:collapse;margin-top:6px;font-size:13px;width:100%}tab
 .calsetup summary{cursor:pointer;font-size:12.5px}
 .ev{font-size:12px;line-height:1.3;background:var(--blue);border-radius:4px;padding:3px 6px;overflow-wrap:anywhere}
 .ev .evt{color:var(--muted);font-variant-numeric:tabular-nums}
-.sugg{border-left:2px solid var(--green);padding-left:6px;display:flex;flex-direction:column;gap:3px;margin-top:2px}
 .addday{margin-top:auto}
 @media (max-width:1000px){.weekwrap{grid-template-columns:1fr}.tpanel{max-height:none}}
 .todo{display:flex;gap:6px;align-items:flex-start;font-size:13px;line-height:1.35}
@@ -450,17 +449,6 @@ async function connectGoogle(){
     gTokenClient.requestAccessToken({prompt:''});
   }catch(e){calMsg=e.message;refreshMain()}
 }
-/* Free days = weekdays from today on with no experiment planned and less than 3 h of calendar events. Open paper to-dos without a date are spread over them, a few per day. */
-function paperSuggestions(mon){
-  const today=iso(new Date()), per=Number(DB.settings?.paperPerDay??2), pr={High:0,Medium:1,'Low prio':2};
-  const queue=DB.todos.filter(t=>t.source==='Paper'&&!t.due&&t.status!=='Done').sort((a,b)=>(pr[a.priority]??3)-(pr[b.priority]??3)||(a.order??0)-(b.order??0));
-  const out={};
-  for(let i=0;i<5&&queue.length;i++){const ds=iso(addDays(mon,i));if(ds<today)continue;
-    if(DB.experiments.some(e=>e.date===ds&&e.status!=='Cancelled'))continue;
-    if(busyHours(ds)>=3)continue;
-    out[ds]=queue.splice(0,per)}
-  return out;
-}
 /* to-do panel next to the week: overdue, each day of the week, then no date */
 function todoPanel(mon){
   const pr={High:0,Medium:1,'Low prio':2}, today=iso(new Date()), wk=iso(mon), sun=iso(addDays(mon,6));
@@ -468,15 +456,14 @@ function todoPanel(mon){
   const item=t=>`<div class="todo ${t.status==='Done'?'done':''}"><input type="checkbox" data-todo="${t.id}" ${t.status==='Done'?'checked':''} aria-label="Done"><div>${t.source==='Slack'?'<span title="From Slack">💬</span> ':t.source==='Email'?'<span title="From email">✉️</span> ':''}<a href="#" data-open="todos:${t.id}">${esc(t.title||'Untitled')}</a>${t.priority==='High'&&t.kind!=='Watch out'?' '+tag('High'):''}${t.kind==='Watch out'&&t.due?` <span class="hint">${esc(t.due.slice(8))}.${esc(String(+t.due.slice(5,7)))}.</span>`:''}${t.kind==='Watch out'&&t.from?` <span class="hint">· ${esc(t.from)}</span>`:''}${t.autoFor&&t.due&&t.status!=='Done'?` <a class="hint" href="${gcalTodo(t)}" target="_blank" rel="noopener" title="Add to Google Calendar">📅</a>`:''}${/^https:\/\//.test(t.link||'')?` <a class="hint" href="${esc(t.link)}" target="_blank" rel="noopener">↗</a>`:''}</div></div>`;
   const group=(label,list,cls='')=>list.length?`<div class="tgroup ${cls}"><div class="th">${label}</div>${sort(list).map(item).join('')}</div>`:'';
   /* "Watch out" items (heads-ups from email/Slack) stay on top until ticked off or their date has passed */
-  /* paper to-dos live on the Paper page only (apart from the free-day suggestions) */
+  /* paper to-dos live on the Paper page only */
   const watch=DB.todos.filter(t=>t.kind==='Watch out'&&t.source!=='Paper'&&t.status!=='Done'&&!(t.due&&t.due<today));
   const todos=DB.todos.filter(t=>t.kind!=='Watch out'&&t.source!=='Paper');
   const overdue=todos.filter(t=>t.status!=='Done'&&t.due&&t.due<wk&&wk<=today);
   let html=group('⚠️ Watch out',watch,'watch')+group('Overdue',overdue,'late');
-  const sugg=paperSuggestions(mon);
-  for(let i=0;i<7;i++){const d=addDays(mon,i),ds=iso(d), list=todos.filter(t=>t.due===ds), sg=sugg[ds]||[];
+  for(let i=0;i<7;i++){const d=addDays(mon,i),ds=iso(d), list=todos.filter(t=>t.due===ds);
     const label=`${d.toLocaleDateString(undefined,{weekday:'short'})} ${d.getDate()}.${d.getMonth()+1}.${ds===today?' · today':''}`;
-    if(list.length||sg.length)html+=`<div class="tgroup ${ds===today?'now':''}"><div class="th">${label}</div>${sort(list).map(item).join('')}${sg.length?`<div class="sugg"><div class="hint">📝 Free day: paper</div>${sg.map(item).join('')}</div>`:''}</div>`}
+    if(list.length)html+=`<div class="tgroup ${ds===today?'now':''}"><div class="th">${label}</div>${sort(list).map(item).join('')}</div>`}
   html+=group('No date',todos.filter(t=>!t.due&&t.status!=='Done'));
   const open=todos.filter(t=>t.status!=='Done').length;
   const def=today>=wk&&today<=sun?today:wk;
@@ -489,7 +476,7 @@ function todoPanel(mon){
 function paperPage(){
   const pr={High:0,Medium:1,'Low prio':2};
   const todos=DB.todos.filter(t=>t.source==='Paper').sort((a,b)=>(a.status==='Done')-(b.status==='Done')||(pr[a.priority]??3)-(pr[b.priority]??3)||(a.order??0)-(b.order??0));
-  const open=todos.filter(t=>t.status!=='Done').length, per=DB.settings?.paperPerDay??2;
+  const open=todos.filter(t=>t.status!=='Done').length;
   return `<div class="page"><div class="pico">📝</div><h1>Paper</h1>
   <div class="sub">Paper versions and the paper to-do list. Files stay in this browser only; nothing is uploaded to GitHub.</div>
   <h2>📄 Versions</h2>
@@ -498,8 +485,6 @@ function paperPage(){
   <h2>✅ Paper to-dos <span class="hint" style="font-weight:400;font-size:14px">${open} open</span></h2>
   <div class="tpadd" style="max-width:640px"><input id="papernew" placeholder="Add a paper to-do, press Enter"><input id="papersec" placeholder="Section (optional)" style="max-width:180px;flex:none"></div>
   <div class="tgroup" style="margin-top:10px;max-width:640px">${todos.map(t=>`<div class="todo ${t.status==='Done'?'done':''}"><input type="checkbox" data-todo="${t.id}" ${t.status==='Done'?'checked':''} aria-label="Done"><div><a href="#" data-open="todos:${t.id}">${esc(t.title||'Untitled')}</a>${t.section?` <span class="hint">· ${esc(t.section)}</span>`:''}${t.priority?' '+tag(t.priority):''}${t.due?` <span class="hint">· planned ${nice(t.due)}</span>`:''}</div></div>`).join('')||'<div class="hint">No paper to-dos yet.</div>'}</div>
-  <div class="callout" style="max-width:640px;margin-top:20px"><span>📅</span><div><b>Free days</b><div class="hint">On weekdays without a planned experiment and with less than 3 h in your calendar, the to-do panel on “This week” suggests
-   <input id="paperper" type="number" min="0" max="10" value="${esc(per)}" style="width:3.2em"> open paper to-dos (High priority first). Give a to-do a due date to pin it to a specific day.</div></div></div>
   </div>`;
 }
 /* paper files live in IndexedDB (too big for localStorage) */
@@ -619,7 +604,6 @@ function bindMain(){
   const pf=$('#paperfile');if(pf)pf.onchange=async()=>{const f=pf.files[0];if(!f)return;await fileStore('readwrite',st=>st.put({id:uid(),name:f.name,added:new Date().toISOString(),blob:f}));pf.value='';listFiles()};
   const pn=$('#papernew');if(pn)pn.onkeydown=e=>{if(e.key!=='Enter'||!pn.value.trim())return;const sec=$('#papersec').value.trim();
     DB.todos.push({id:uid(),title:pn.value.trim(),status:'Open',source:'Paper',section:sec,order:Date.now()});save();refreshMain();const n=$('#papernew');if(n)n.focus();if($('#papersec'))$('#papersec').value=sec};
-  const pp=$('#paperper');if(pp)pp.onchange=()=>{(DB.settings||={}).paperPerDay=Math.max(0,Math.min(10,Number(pp.value)||0));save()};
   const gs=$('#gsave');if(gs)gs.onclick=()=>{(DB.settings||={}).gClientId=$('#gclient').value.trim();localStorage.removeItem('wp.gtoken');calMsg='Saved. Now click Connect Google Calendar.';save();refreshMain()};
   const gy=$('#gsync');if(gy)gy.onclick=()=>{calMsg='Loading…';gy.disabled=true;connectGoogle()};
   const tn=$('#todonew');if(tn)tn.onkeydown=e=>{if(e.key!=='Enter'||!tn.value.trim())return;const day=$('#tododay').value;
