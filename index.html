@@ -99,7 +99,16 @@ table.mini{border-collapse:collapse;margin-top:6px;font-size:13px;width:100%}tab
 .calsetup summary{cursor:pointer;font-size:12.5px}
 .ev{font-size:12px;line-height:1.3;background:var(--blue);border-left:3px solid var(--blue-s);border-radius:6px;padding:3px 6px;overflow-wrap:anywhere}
 .ev .evt{color:var(--muted);font-variant-numeric:tabular-nums}
-.addday{margin-top:auto}
+.addday{margin-top:auto;display:flex;flex-wrap:wrap;gap:0}
+.addday .ghost{padding:3px 6px;font-size:12.5px}
+.myev{font-size:12px;line-height:1.3;border-radius:6px;padding:4px 6px;cursor:pointer;overflow-wrap:anywhere;font-weight:500;background:#f1ecff;color:#4c1d95;border-left:3px solid var(--purple-s)}
+.myev:hover{filter:brightness(.97)}
+.myev .evt{font-weight:400;opacity:.8;font-variant-numeric:tabular-nums}
+.myev.k-bday{background:#ffe3f1;color:#9d174d;border-left-color:var(--pink-s)}
+.myev.k-talk{background:#fff1d6;color:#8a4b00;border-left-color:var(--orange-s)}
+.myev.k-meet{background:#e3eeff;color:#1e40af;border-left-color:var(--blue-s)}
+.myev.k-lab{background:#dcf7e6;color:#166534;border-left-color:var(--green-s)}
+.myev.k-hol{background:#fff7c2;color:#713f12;border-left-color:var(--yellow-s)}
 .mc{font-size:12px;line-height:1.3;background:#dcf7f3;border-left:3px solid #14b8a6;border-radius:6px;padding:4px 6px;cursor:pointer;overflow-wrap:anywhere;color:#0f5c55}
 .mc:hover{background:#c9f1ea}
 .mc.done{opacity:.55;text-decoration:line-through}
@@ -183,7 +192,8 @@ const COLORS = {Planned:'blue',Running:'yellow',Done:'green',Cancelled:'gray','D
   OK:'green',Low:'yellow',Out:'red','Make new':'orange',
   'Cell culture':'green',Microfabrication:'gray',Microfluidics:'blue',Differentiation:'purple',Staining:'pink','Live imaging':'yellow','Flow cytometry':'orange','Molecular biology':'brown',Treatment:'red',
   'Primary antibody':'blue','Secondary antibody':'purple','Dye / stain':'pink','Chemical / buffer':'gray','Medium / supplement':'green','Drug / treatment':'red','Plasmid / virus':'orange',Kit:'brown',Consumable:'yellow',
-  Open:'blue','In progress':'yellow',Waiting:'purple',High:'red',Medium:'orange','Low prio':'gray','Watch out':'orange','To-do':'gray',Email:'blue',Slack:'purple',Manual:'gray',Paper:'green',Latest:'blue'};
+  Open:'blue','In progress':'yellow',Waiting:'purple',High:'red',Medium:'orange','Low prio':'gray','Watch out':'orange','To-do':'gray',Email:'blue',Slack:'purple',Manual:'gray',Paper:'green',Latest:'blue',
+  Birthday:'pink','Talk / seminar':'orange',Meeting:'blue','Lab event':'green',Holiday:'yellow',Other:'gray'};
 
 /* Each "database" and its properties. t = type: text, date, number, select, long, rel (one link), rels (many links) */
 const SCHEMA = {
@@ -237,6 +247,13 @@ const SCHEMA = {
     {k:'section',t:'text',l:'Paper section',ph:'e.g. Figure 3, Methods'},
     {k:'from',t:'text',l:'From',ph:'Who asked?'},
     {k:'link',t:'text',l:'Link to message',ph:'Gmail / Slack link'},
+    {k:'notes',t:'long',l:'Notes'}]},
+  /* own events (birthdays, talks, ...). Not called 'events': that name is used by calendar import files */
+  myevents:{label:'Events',icon:'🎉',one:'event',cols:['title','date','time','kind','notes'],fields:[
+    {k:'title',t:'text',l:'Event'},
+    {k:'date',t:'date',l:'Date'},
+    {k:'time',t:'text',l:'Time',ph:'e.g. 15:00 (optional)'},
+    {k:'kind',t:'select',l:'Kind',o:['Birthday','Talk / seminar','Meeting','Lab event','Holiday','Other']},
     {k:'notes',t:'long',l:'Notes'}]},
   reagents:{label:'Reagents & stocks',icon:'🧴',one:'reagent',tabsBy:'type',cols:['title','type','status','conc','dilution','location','expires'],fields:[
     {k:'title',t:'text',l:'Reagent'},
@@ -385,10 +402,12 @@ function weekPage(){
       const p=byId('protocols',e.protocol);
       return `<div class="card" style="border-left-color:var(--${COLORS[e.status]||'purple'}-s)" data-open="experiments:${e.id}"><div class="t">${esc(e.title||'Untitled')}</div>
         ${tag(e.status)}<div class="m">${p?'📘 '+esc(p.title):''}${e.microscope?'<br>🔬 '+esc(e.microscope):''}</div></div>`}).join('');
+    /* own events (birthdays, talks ...) */
+    const own=DB.myevents.filter(x=>x.date===ds).sort((a,b)=>(a.time||'').localeCompare(b.time||'')).map(x=>`<div class="myev k-${EVKIND[x.kind]||'other'}" data-open="myevents:${x.id}">${EVICON[x.kind]||'📌'} ${x.time?`<span class="evt">${esc(x.time)}</span> `:''}${esc(x.title||'Untitled')}</div>`).join('');
     /* medium changes (auto to-dos from split log and droplet runs) also show in the day column */
     const mcs=DB.todos.filter(t=>t.autoFor&&t.due===ds).map(t=>`<div class="mc ${t.status==='Done'?'done':''}" data-open="todos:${t.id}" title="${esc(t.notes||'')}">💧 ${esc((t.title||'').replace(/^Medium change: /,''))}</div>`).join('');
     return `<div class="day ${ds===today?'today':i>4?'we':''}"><div class="dayh"><b>${d.toLocaleDateString(undefined,{weekday:'short'})}</b>${d.getDate()}.${d.getMonth()+1}.</div>
-      ${evs}${mcs}${cards}<button class="ghost addday" data-newday="${ds}" title="New experiment">+ New</button>
+      ${evs}${own}${mcs}${cards}<div class="addday"><button class="ghost" data-newday="${ds}" title="New experiment">+ Experiment</button><button class="ghost" data-newev="${ds}" title="New event, e.g. a birthday">+ Event</button></div>
 </div>`}).join('');
 
   // housekeeping checks
@@ -654,6 +673,7 @@ function syncCell(cid){const cl=byId('cells',cid);if(!cl)return;const last=DB.sp
   if(!last)return;cl.split=last.date;if(last.ratio)cl.ratio=last.ratio;if(last.passage!==''&&last.passage!=null)cl.passage=last.passage;if(last.vessel)cl.vessel=last.vessel}
 function closePeek(){$('#peek').classList.remove('open');peekRef=null}
 function refreshMain(){const y=$('#main').scrollTop;$('#main').innerHTML=pageHtml();bindMain();if(view==='paper')listFiles();$('#main').scrollTop=y}
+const EVICON={Birthday:'🎂','Talk / seminar':'🎤',Meeting:'👥','Lab event':'🧪',Holiday:'🌴',Other:'📌'}, EVKIND={Birthday:'bday','Talk / seminar':'talk',Meeting:'meet','Lab event':'lab',Holiday:'hol'};
 function newRow(c,extra={}){const r={id:uid(),title:'',...extra};if(c==='experiments')r.status||='Planned';DB[c].push(r);save();refreshMain();openPeek(c,r.id);setTimeout(()=>$('.ptitle').focus(),50)}
 
 function bindMain(){
@@ -672,6 +692,7 @@ function bindMain(){
   const tn=$('#todonew');if(tn)tn.onkeydown=e=>{if(e.key!=='Enter'||!tn.value.trim())return;const day=$('#tododay').value;
     DB.todos.push({id:uid(),title:tn.value.trim(),status:'Open',source:'Manual',due:day});save();refreshMain();const n=$('#todonew');if(n)n.focus();if($('#tododay'))$('#tododay').value=day};
   m.querySelectorAll('[data-newday]').forEach(el=>el.onclick=()=>newRow('experiments',{date:el.dataset.newday}));
+  m.querySelectorAll('[data-newev]').forEach(el=>el.onclick=()=>newRow('myevents',{date:el.dataset.newev,kind:'Other'}));
   m.querySelectorAll('[data-wk]').forEach(el=>el.onclick=()=>{const v=+el.dataset.wk;weekOffset=v?weekOffset+v:0;render()});
   const n=$('#wknotes'); if(n)n.oninput=()=>{const wk=iso(addDays(mondayOf(new Date()),weekOffset*7));(DB.weeks[wk]||={}).notes=n.value;save()};
 }
