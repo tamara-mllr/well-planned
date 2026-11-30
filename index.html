@@ -277,6 +277,29 @@ function planIcs(e){
     'DESCRIPTION:'+esc2(x.med+(x.rg.length?'\nReagents: '+x.rg.join(', '):'')),'TRANSP:TRANSPARENT','END:VEVENT'].join('\r\n'));
   return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//WellPlanned//EN',...ev,'END:VCALENDAR'].join('\r\n');
 }
+/* Write the medium-change plan straight into Google Calendar, after the user confirms. Event ids are fixed per run and step,
+   so pressing the button again updates the same events instead of adding copies. Needs the calendar.events scope (asked for only here). */
+function gEventId(e,k){return ('pl'+[...String(e.id)+'-'+(k||'cloner2')].map(c=>c.charCodeAt(0).toString(16).padStart(2,'0')).join('')).slice(0,1000)}
+function gWriteToken(){return new Promise(async(res,rej)=>{try{const t=JSON.parse(localStorage.getItem('wp.gwtoken')||'null');if(t&&t.exp>Date.now()+60000)return res(t.tok)}catch(e){}
+  try{await loadGsi()}catch(e){return rej(e)}
+  google.accounts.oauth2.initTokenClient({client_id:DB.settings.gClientId,scope:'https://www.googleapis.com/auth/calendar.events',
+    callback:resp=>{if(resp.error)return rej(new Error('Google sign-in cancelled'));try{localStorage.setItem('wp.gwtoken',JSON.stringify({tok:resp.access_token,exp:Date.now()+resp.expires_in*1000}))}catch(e){}res(resp.access_token)}}).requestAccessToken({prompt:''})})}
+async function addPlanToGoogle(e,btn){
+  const steps=dropletPlan(e).filter(x=>x.k!=='end');if(!steps.length)return;
+  if(!confirm(`Add ${steps.length} all-day medium-change events (${steps[0].date} to ${steps[steps.length-1].date}) for “${e.title||'droplets'}” to your Google Calendar?`))return;
+  const label=btn.textContent;btn.disabled=true;btn.textContent='Adding…';
+  try{const tok=await gWriteToken(), base='https://www.googleapis.com/calendar/v3/calendars/primary/events';let n=0;
+    for(const x of steps){const id=gEventId(e,x.k);
+      const body={id,summary:'💧 '+x.day+' '+x.what+' · '+(e.title||'droplets'),description:x.med+(x.rg.length?'\nReagents: '+x.rg.join(', '):''),
+        start:{date:x.date},end:{date:iso(addDays(parse(x.date),1))},transparency:'transparent'};
+      const h={Authorization:'Bearer '+tok,'Content-Type':'application/json'};
+      let r=await fetch(base,{method:'POST',headers:h,body:JSON.stringify(body)});
+      if(r.status===409)r=await fetch(base+'/'+id,{method:'PUT',headers:h,body:JSON.stringify({...body,status:'confirmed'})});
+      if(r.status===401){localStorage.removeItem('wp.gwtoken');throw new Error('Sign-in expired, press the button again')}
+      if(!r.ok)throw new Error('Google Calendar answered '+r.status);n++}
+    btn.textContent=`✓ ${n} events in Google Calendar`;if(gToken())fetchGoogleEvents(gToken()).catch(()=>{});
+  }catch(err){btn.textContent=label;btn.disabled=false;alert(err.message)}
+}
 function syncAutoTodos(){
   if(!DB.todos)return;const want={};
   DB.splits.forEach(x=>{if(!x.date)return;const c=byId('cells',x.cell);
@@ -417,7 +440,7 @@ function importEvents(list,kind,range){
   DB.events.push(...list.map(ev=>({...ev,from:kind})));DB.eventsUpdated=new Date().toISOString();save();closePeek();render();
   $('#main').insertAdjacentHTML('afterbegin',`<div class="page" style="padding-bottom:0"><div class="callout"><span>📅</span><div>Imported ${list.length} calendar events.</div></div></div>`);
 }
-/* ============ Live Google Calendar (read-only, sign-in in this browser) ============ */
+/* ============ Live Google Calendar (read; writes only medium-change events after confirmation) ============ */
 let gTokenClient=null, calMsg='';
 function gToken(){try{const t=JSON.parse(localStorage.getItem('wp.gtoken')||'null');return t&&t.exp>Date.now()+60000?t.tok:null}catch(e){return null}}
 function calBar(){
@@ -572,7 +595,8 @@ function openPeek(c,id){
   });
   $('#peekin').querySelectorAll('[data-plan]').forEach(b=>b.onclick=()=>{r.plan=b.dataset.plan;save();refreshMain();openPeek(c,id)});
   if(c==='experiments'){const di=$('#peekin').querySelector('[data-f="date"]');if(di)di.addEventListener('change',()=>openPeek(c,id))}
-  const pi=$('#planics');if(pi)pi.onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([planIcs(r)],{type:'text/calendar'}));
+  const pi=$('#planics');if(pi)pi.onclick=()=>{if(DB.settings?.gClientId){addPlanToGoogle(r,pi);return}
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([planIcs(r)],{type:'text/calendar'}));
     a.download=`WellPlanned_medium_${(r.title||'droplets').replace(/[^\w-]+/g,'_')}_${r.date}.ics`;document.body.appendChild(a);a.click();a.remove()};
   $('#peekin').querySelectorAll('[data-link]').forEach(el=>el.onchange=()=>{if(!el.value)return;(r[el.dataset.link]||=[]).push(el.value);save();refreshMain();openPeek(c,id)});
   $('#peekin').querySelectorAll('[data-unlink]').forEach(el=>el.onclick=()=>{const [k,v]=el.dataset.unlink.split(':');r[k]=(r[k]||[]).filter(x=>x!==v);save();refreshMain();openPeek(c,id)});
