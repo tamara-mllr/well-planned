@@ -53,6 +53,8 @@ h2{font-size:20px;font-weight:600;margin:32px 0 8px;padding-bottom:4px;border-bo
 .ghost{border:0;background:none;color:var(--muted);cursor:pointer;padding:4px 8px;border-radius:5px}
 .ghost:hover{background:var(--hover);color:var(--text)}
 .tag{display:inline-block;padding:0 6px;border-radius:3px;font-size:12.5px;line-height:20px;white-space:nowrap;color:var(--tagtext);margin:1px 4px 1px 0}
+.askplan{background:var(--yellow,#fbf3db);padding:10px 12px;border-radius:6px;margin-bottom:10px}
+table.mini{border-collapse:collapse;margin-top:6px;font-size:13px;width:100%}table.mini td:nth-child(-n+2){white-space:nowrap}table.mini td,table.mini th{text-align:left;padding:3px 8px 3px 0;border-bottom:1px solid var(--line,#eee);vertical-align:top}
 .callout{display:flex;gap:10px;padding:14px 16px;border-radius:6px;background:var(--side);margin:12px 0}
 .callout.warn{background:var(--warn);color:var(--warntext)}
 .week{display:grid;grid-template-columns:repeat(7,minmax(130px,1fr));gap:8px;overflow-x:auto;padding-bottom:6px}
@@ -164,6 +166,7 @@ const SCHEMA = {
     {k:'date',t:'date',l:'Date'},
     {k:'status',t:'select',l:'Status',o:['Planned','Running','Done','Done with deviations','Cancelled']},
     {k:'protocol',t:'rel',l:'Protocol',c:'protocols'},
+    {k:'plan',t:'select',l:'After droplets',o:['Stop after CHIR','Cardiac differentiation'],only:'droplet'},
     {k:'cells',t:'rels',l:'Cells',c:'cells'},
     {k:'microscope',t:'text',l:'Microscope'},
     {k:'imaging',t:'long',l:'Imaging plan',ph:'Objective, channels / filters, exposure, z-stack, positions, time-lapse interval...'},
@@ -249,15 +252,38 @@ DB.weeks ||= {};
 DB.events ||= [];
 /* Automatic to-dos: the day after each split or droplet generation, change the medium to remove Y-27632 / CloneR2 */
 function isDropletRun(e){const p=byId('protocols',e.protocol);return !!p&&(p.category==='Microfluidics'||/droplet generation/i.test(p.title||''))}
+/* Medium schedule of a droplet run (droplet day = day -4, epiblastoids at day 0). Values from the cardiac differentiation protocol. */
+const RPMI_MINUS=['RPMI 1640 + GlutaMAX','B-27 supplement minus insulin'], RPMI_PLUS=['RPMI 1640 + GlutaMAX','B-27 supplement (with insulin)'];
+function dropletPlan(e){
+  const steps=[{k:'',off:1,day:'Day -3',what:'Remove CloneR2',med:'3.5 mL StemScale per well (no CloneR2)',rg:['StemScale PSC suspension medium']},
+    {k:'chir',off:4,day:'Day 0',what:'CHIR',med:'RPMI-ins + 3 µM CHIR99021 (12 mM stock, 1:4000)',rg:[...RPMI_MINUS,'CHIR99021']}];
+  if(e.plan==='Stop after CHIR')steps.push({k:'end',off:6,day:'Day 2',what:'End of CHIR: fix or harvest',med:'No medium change planned. Stop here (fix / image / harvest).',rg:[]});
+  if(e.plan==='Cardiac differentiation'){
+    steps.push({k:'iwp2',off:6,day:'Day 2',what:'IWP2',med:'RPMI-ins + 7.5 µM IWP2 (5 mM stock, 1:667)',rg:[...RPMI_MINUS,'IWP2']},
+      {k:'d4',off:8,day:'Day 4',what:'RPMI-ins',med:'RPMI-ins only (RPMI + B-27 minus insulin), no small molecules',rg:RPMI_MINUS});
+    for(let d=6;d<=28;d+=2)steps.push({k:'d'+d,off:4+d,day:'Day '+d,what:'RPMI+ins',med:'RPMI+ins (RPMI + B-27 with insulin)'+(d===6?', switch to insulin':''),rg:RPMI_PLUS});
+  }
+  return steps.map(x=>({...x,date:iso(addDays(parse(e.date),x.off))}));
+}
+function reagentByName(n){const l=n.toLowerCase();return DB.reagents.find(r=>(r.title||'').toLowerCase()===l)||DB.reagents.find(r=>(r.title||'').toLowerCase().startsWith(l.split(' ')[0]))}
+function planIcs(e){
+  const esc2=t=>String(t).replace(/[\\;,]/g,m=>'\\'+m).replace(/\n/g,'\\n'), stamp=new Date().toISOString().replace(/[-:]/g,'').slice(0,15)+'Z';
+  const ev=dropletPlan(e).filter(x=>x.k!=='end').map(x=>['BEGIN:VEVENT','UID:wellplanned-'+e.id+'-'+(x.k||'cloner2')+'@wellplanned','DTSTAMP:'+stamp,
+    'DTSTART;VALUE=DATE:'+x.date.replace(/-/g,''),'DTEND;VALUE=DATE:'+iso(addDays(parse(x.date),1)).replace(/-/g,''),
+    'SUMMARY:'+esc2('💧 '+x.day+' '+x.what+' · '+(e.title||'droplets')),
+    'DESCRIPTION:'+esc2(x.med+(x.rg.length?'\nReagents: '+x.rg.join(', '):'')),'TRANSP:TRANSPARENT','END:VEVENT'].join('\r\n'));
+  return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//WellPlanned//EN',...ev,'END:VCALENDAR'].join('\r\n');
+}
 function syncAutoTodos(){
   if(!DB.todos)return;const want={};
   DB.splits.forEach(x=>{if(!x.date)return;const c=byId('cells',x.cell);
     want[x.id]={title:`Medium change: remove Y-27632${c?' · '+(c.title||''):''}`,due:iso(addDays(parse(x.date),1)),notes:`Day after splitting${c?' '+c.title:''}${x.ratio?' ('+x.ratio+')':''}. Replace with fresh E8 Flex without Y-27632.`}});
   DB.experiments.forEach(e=>{if(!e.date||e.status==='Cancelled'||!isDropletRun(e))return;
-    want[e.id]={title:`Medium change: remove CloneR2 · ${e.title||'droplets'}`,due:iso(addDays(parse(e.date),1)),notes:'Day after droplet generation. Replace with 3.5 mL StemScale per well (no CloneR2).'}});
+    dropletPlan(e).forEach(x=>{want[x.k?e.id+':'+x.k:e.id]={title:`${x.k==='end'?'':'Medium change: '}${x.day} ${x.what} · ${e.title||'droplets'}`,due:x.date,
+      notes:x.med+(x.rg.length?'\nReagents: '+x.rg.join(', '):'')}})});
   DB.todos=DB.todos.filter(t=>!t.autoFor||want[t.autoFor]||t.status==='Done');
   for(const [id,w] of Object.entries(want)){const t=DB.todos.find(t=>t.autoFor===id);
-    if(t){if(t.status!=='Done'){t.title=w.title;t.due=w.due}}
+    if(t){if(t.status!=='Done'){t.title=w.title;t.due=w.due;t.notes=w.notes}}
     else DB.todos.push({id:uid(),autoFor:id,status:'Open',priority:'High',source:'Manual',section:'',...w})}
 }
 function save(){try{syncAutoTodos();localStorage.setItem(STORE_KEY,JSON.stringify(DB))}catch(e){}}
@@ -509,7 +535,7 @@ function tablePage(c){
 /* ============ Side peek editor ============ */
 function openPeek(c,id){
   peekRef={c,id}; const r=byId(c,id), s=SCHEMA[c]; if(!r)return;
-  const props=s.fields.filter(f=>f.k!=='title'&&f.t!=='long').map(f=>{
+  const props=s.fields.filter(f=>f.k!=='title'&&f.t!=='long'&&!(f.only==='droplet'&&!isDropletRun(r))).map(f=>{
     let input;
     if(f.t==='select')input=`<select data-f="${f.k}"><option value=""></option>${f.o.map(o=>`<option ${r[f.k]===o?'selected':''}>${esc(o)}</option>`).join('')}</select>`;
     else if(f.t==='rel')input=`<select data-f="${f.k}"><option value="">—</option>${DB[f.c].map(o=>`<option value="${o.id}" ${r[f.k]===o.id?'selected':''}>${esc(o.title||'Untitled')}</option>`).join('')}</select>`;
@@ -524,7 +550,18 @@ function openPeek(c,id){
     if(p){const rs=(p.reagents||[]).map(id=>byId('reagents',id)).filter(Boolean);
       extra=`<div class="callout"><span>📘</span><div><b>From protocol “${esc(p.title)}”</b>
       ${rs.length?`<div>Reagents: ${rs.map(x=>`${esc(x.title)} ${tag(x.status)}`).join(' ')}</div>`:''}
-      ${p.controls?`<div class="hint" style="white-space:pre-wrap">Standard controls: ${esc(p.controls)}</div>`:''}</div></div>`}}
+      ${p.controls?`<div class="hint" style="white-space:pre-wrap">Standard controls: ${esc(p.controls)}</div>`:''}</div></div>`}
+    if(isDropletRun(r)){
+      const ask=!r.plan?`<div class="askplan"><b>What happens after the droplets?</b><div style="margin-top:6px"><button class="btn" data-plan="Stop after CHIR">Stop after CHIR</button> <button class="btn" data-plan="Cardiac differentiation">Continue to cardiac</button></div></div>`:'';
+      if(!r.date)extra+=`<div class="callout"><span>💧</span><div>${ask}<div class="hint">Set the date of the droplet generation to get the medium-change schedule.</div></div></div>`;
+      else{const pl=dropletPlan(r), names=[...new Set(pl.flatMap(x=>x.rg))];
+        extra+=`<div class="callout"><span>💧</span><div style="flex:1">${ask}<b>Medium changes${r.plan?' · '+esc(r.plan):''}</b>
+        <table class="mini"><tr><th>Date</th><th>Day</th><th>Medium</th></tr>${pl.map(x=>`<tr><td>${nice(x.date)}</td><td>${x.day}</td><td>${esc(x.med)}</td></tr>`).join('')}</table>
+        ${names.length?`<div style="margin-top:6px"><b>Reagents needed:</b> ${names.map(n=>{const rg=reagentByName(n);return rg?`<a href="#" data-peek="reagents:${rg.id}">${esc(n)}</a> ${tag(rg.status)}`:`${esc(n)} <span class="hint">(not in reagents)</span>`}).join(' · ')}</div>`:''}
+        <div class="hint" style="margin-top:4px">${r.plan?'':'Pick a path above to get the rest of the schedule. '}Each step is also a to-do on its day.</div>
+        <div style="margin-top:8px"><button class="btn" id="planics">📅 Add medium changes to Google Calendar</button></div>
+        <div class="hint">Downloads a calendar file. In Google Calendar: ⚙ Settings → Import & export → Import, pick the file. Nothing goes into your calendar until you import it.</div></div></div>`}}
+  }
   if(c==='cells'){const hist=DB.splits.filter(x=>x.cell===id).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
     const since=r.split?Math.round((new Date(iso(new Date()))-parse(r.split))/864e5):null;
     extra=`<div class="callout"><span>📈</span><div style="flex:1"><b>Splitting</b> ${since!==null?`<span class="hint">· ${since} day${since===1?'':'s'} since last split</span>`:''}
@@ -540,6 +577,10 @@ function openPeek(c,id){
     el.addEventListener(ev,()=>{r[el.dataset.f]=el.type==='number'?(el.value===''?'':Number(el.value)):el.value;if(c==='splits'&&r.cell)syncCell(r.cell);save();refreshMain();
       if(el.tagName==='SELECT')openPeek(c,id)});
   });
+  $('#peekin').querySelectorAll('[data-plan]').forEach(b=>b.onclick=()=>{r.plan=b.dataset.plan;save();refreshMain();openPeek(c,id)});
+  if(c==='experiments'){const di=$('#peekin').querySelector('[data-f="date"]');if(di)di.addEventListener('change',()=>openPeek(c,id))}
+  const pi=$('#planics');if(pi)pi.onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([planIcs(r)],{type:'text/calendar'}));
+    a.download=`WellPlanned_medium_${(r.title||'droplets').replace(/[^\w-]+/g,'_')}_${r.date}.ics`;document.body.appendChild(a);a.click();a.remove()};
   $('#peekin').querySelectorAll('[data-link]').forEach(el=>el.onchange=()=>{if(!el.value)return;(r[el.dataset.link]||=[]).push(el.value);save();refreshMain();openPeek(c,id)});
   $('#peekin').querySelectorAll('[data-unlink]').forEach(el=>el.onclick=()=>{const [k,v]=el.dataset.unlink.split(':');r[k]=(r[k]||[]).filter(x=>x!==v);save();refreshMain();openPeek(c,id)});
   $('#close').onclick=closePeek;
