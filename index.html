@@ -72,9 +72,11 @@ table.mini{border-collapse:collapse;margin-top:6px;font-size:13px;width:100%}tab
 .card .m{color:var(--muted);font-size:12px}
 .addday{text-align:left}
 .page.wide{max-width:1400px}
-.weekwrap{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:16px;align-items:start}
 .week{grid-template-columns:repeat(7,minmax(110px,1fr))}
-.tpanel{background:#fff;border:1px solid var(--line);box-shadow:var(--shadow);border-top:4px solid var(--accent);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;max-height:75vh;overflow:auto}
+.tpanel{background:#fff;border:1px solid var(--line);box-shadow:var(--shadow);border-top:4px solid var(--accent);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;margin-top:16px}
+.tptop{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.tptop .tpadd{flex:1;min-width:240px;max-width:520px}
+.tlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px 16px;align-items:start}
 .tphead{display:flex;justify-content:space-between;align-items:baseline}
 .tphead b{color:#4c1d95;font-size:15px}
 .count{background:var(--accent);color:#fff;border-radius:999px;padding:0 8px;font-size:12px;font-weight:600}
@@ -109,7 +111,6 @@ table.mini{border-collapse:collapse;margin-top:6px;font-size:13px;width:100%}tab
 .note:nth-child(4n+2){border-left-color:var(--pink-s)}.note:nth-child(4n+3){border-left-color:var(--purple-s)}.note:nth-child(4n+4){border-left-color:var(--blue-s)}
 .note input{margin:2px 0 0;flex:none;accent-color:var(--orange-s)}
 .note a{text-decoration:none;overflow-wrap:anywhere;font-weight:500}
-@media (max-width:1000px){.weekwrap{grid-template-columns:1fr}.tpanel{max-height:none}}
 .todo{display:flex;gap:6px;align-items:flex-start;font-size:13px;line-height:1.35}
 .todo input{margin:2px 0 0;flex:none;accent-color:var(--accent)}
 .todo a{text-decoration:none;overflow-wrap:anywhere}
@@ -399,8 +400,8 @@ function weekPage(){
   <div class="sub">${mon.toLocaleDateString(undefined,{day:'numeric',month:'long'})} – ${sun.toLocaleDateString(undefined,{day:'numeric',month:'long',year:'numeric'})}</div>
   <div class="toolbar"><button class="btn" data-wk="-1">← Previous</button><button class="btn" data-wk="0">This week</button><button class="btn" data-wk="1">Next →</button></div>
   ${calBar()}
-  ${keepPanel()}
-  <div class="weekwrap"><div class="week">${days}</div>${todoPanel(mon)}</div>
+  <div class="week">${days}</div>
+  ${todoPanel(mon)}
 
   <h2>🧹 Housekeeping</h2>
   <div class="callout c-green"><span>🧫</span><div style="flex:1;min-width:0"><b>Cells in culture</b>${culture.length?`<div class="tblwrap"><table style="margin-top:6px"><thead><tr><th>Cell line</th><th>Status</th><th>Markers</th><th>Passage</th><th>Last split</th><th>Split ratio</th><th>Days since split</th></tr></thead><tbody>${culture.map(c=>`<tr class="row" data-open="cells:${c.id}"><td class="ttl">${esc(c.title)}</td><td>${tag(c.status)}</td><td>${esc(c.markers||'')}</td><td>${c.passage!==''&&c.passage!=null?'P'+esc(c.passage):''}</td><td>${nice(c.split)}</td><td><b>${esc(c.ratio||'')}</b></td><td>${c.split?Math.round((new Date(iso(new Date()))-parse(c.split))/864e5):''}</td></tr>`).join('')}</tbody></table></div>`:'<div class="hint">Nothing in culture. Add them under “Cell lines”.</div>'}</div></div>
@@ -415,6 +416,7 @@ function weekPage(){
 
   <h2>🗒️ Notes for this week</h2>
   <textarea class="block" id="wknotes" placeholder="Plans, ideas, things to order...">${esc(notes)}</textarea>
+  <div style="margin-top:32px">${keepPanel()}</div>
   </div>`;
 }
 /* ============ Calendar events (from Google Calendar: .ics export or an import file) ============ */
@@ -510,9 +512,9 @@ function todoPanel(mon){
   const open=todos.filter(t=>t.status!=='Done').length;
   const def=today>=wk&&today<=sun?today:wk;
   const opts=[...Array(7)].map((_,i)=>{const ds=iso(addDays(mon,i));return `<option value="${ds}" ${ds===def?'selected':''}>${addDays(mon,i).toLocaleDateString(undefined,{weekday:'short',day:'numeric'})}</option>`}).join('')+'<option value="">No date</option>';
-  return `<aside class="tpanel"><div class="tphead"><b>✅ To-dos</b><span class="count">${open} open</span></div>
-    <div class="tpadd"><input id="todonew" placeholder="Add a to-do, press Enter"><select id="tododay" aria-label="Day">${opts}</select></div>
-    ${html||'<div class="hint">Nothing yet. Add one above, or import the daily to-do file (email + Slack) with “Import backup”.</div>'}</aside>`;
+  return `<section class="tpanel"><div class="tptop"><div class="tphead" style="gap:8px"><b>✅ To-dos</b><span class="count">${open} open</span></div>
+    <div class="tpadd"><input id="todonew" placeholder="Add a to-do, press Enter"><select id="tododay" aria-label="Day">${opts}</select></div></div>
+    ${html?`<div class="tlist">${html}</div>`:'<div class="hint">Nothing yet. Add one above, or import the daily to-do file (email + Slack) with “Import backup”.</div>'}</section>`;
 }
 /* "Things to keep in mind": Watch-out items (heads-ups like a broken microscope or a missing order).
    They stay until ticked off or until their date has passed. */
