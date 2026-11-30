@@ -468,15 +468,16 @@ function todoPanel(mon){
   const item=t=>`<div class="todo ${t.status==='Done'?'done':''}"><input type="checkbox" data-todo="${t.id}" ${t.status==='Done'?'checked':''} aria-label="Done"><div>${t.source==='Slack'?'<span title="From Slack">💬</span> ':t.source==='Email'?'<span title="From email">✉️</span> ':''}<a href="#" data-open="todos:${t.id}">${esc(t.title||'Untitled')}</a>${t.priority==='High'&&t.kind!=='Watch out'?' '+tag('High'):''}${t.kind==='Watch out'&&t.due?` <span class="hint">${esc(t.due.slice(8))}.${esc(String(+t.due.slice(5,7)))}.</span>`:''}${t.kind==='Watch out'&&t.from?` <span class="hint">· ${esc(t.from)}</span>`:''}${t.autoFor&&t.due&&t.status!=='Done'?` <a class="hint" href="${gcalTodo(t)}" target="_blank" rel="noopener" title="Add to Google Calendar">📅</a>`:''}${/^https:\/\//.test(t.link||'')?` <a class="hint" href="${esc(t.link)}" target="_blank" rel="noopener">↗</a>`:''}</div></div>`;
   const group=(label,list,cls='')=>list.length?`<div class="tgroup ${cls}"><div class="th">${label}</div>${sort(list).map(item).join('')}</div>`:'';
   /* "Watch out" items (heads-ups from email/Slack) stay on top until ticked off or their date has passed */
-  const watch=DB.todos.filter(t=>t.kind==='Watch out'&&t.status!=='Done'&&!(t.due&&t.due<today));
-  const todos=DB.todos.filter(t=>t.kind!=='Watch out');
+  /* paper to-dos live on the Paper page only (apart from the free-day suggestions) */
+  const watch=DB.todos.filter(t=>t.kind==='Watch out'&&t.source!=='Paper'&&t.status!=='Done'&&!(t.due&&t.due<today));
+  const todos=DB.todos.filter(t=>t.kind!=='Watch out'&&t.source!=='Paper');
   const overdue=todos.filter(t=>t.status!=='Done'&&t.due&&t.due<wk&&wk<=today);
   let html=group('⚠️ Watch out',watch,'watch')+group('Overdue',overdue,'late');
   const sugg=paperSuggestions(mon);
   for(let i=0;i<7;i++){const d=addDays(mon,i),ds=iso(d), list=todos.filter(t=>t.due===ds), sg=sugg[ds]||[];
     const label=`${d.toLocaleDateString(undefined,{weekday:'short'})} ${d.getDate()}.${d.getMonth()+1}.${ds===today?' · today':''}`;
     if(list.length||sg.length)html+=`<div class="tgroup ${ds===today?'now':''}"><div class="th">${label}</div>${sort(list).map(item).join('')}${sg.length?`<div class="sugg"><div class="hint">📝 Free day: paper</div>${sg.map(item).join('')}</div>`:''}</div>`}
-  html+=group('No date',todos.filter(t=>!t.due&&t.status!=='Done'&&t.source!=='Paper'));
+  html+=group('No date',todos.filter(t=>!t.due&&t.status!=='Done'));
   const open=todos.filter(t=>t.status!=='Done').length;
   const def=today>=wk&&today<=sun?today:wk;
   const opts=[...Array(7)].map((_,i)=>{const ds=iso(addDays(mon,i));return `<option value="${ds}" ${ds===def?'selected':''}>${addDays(mon,i).toLocaleDateString(undefined,{weekday:'short',day:'numeric'})}</option>`}).join('')+'<option value="">No date</option>';
