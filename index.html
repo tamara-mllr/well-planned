@@ -100,6 +100,9 @@ table.mini{border-collapse:collapse;margin-top:6px;font-size:13px;width:100%}tab
 .ev{font-size:12px;line-height:1.3;background:var(--blue);border-left:3px solid var(--blue-s);border-radius:6px;padding:3px 6px;overflow-wrap:anywhere}
 .ev .evt{color:var(--muted);font-variant-numeric:tabular-nums}
 .addday{margin-top:auto}
+.mc{font-size:12px;line-height:1.3;background:#dcf7f3;border-left:3px solid #14b8a6;border-radius:6px;padding:4px 6px;cursor:pointer;overflow-wrap:anywhere;color:#0f5c55}
+.mc:hover{background:#c9f1ea}
+.mc.done{opacity:.55;text-decoration:line-through}
 /* "Things to keep in mind": watch-out items as coloured notes above the week */
 .keep{background:linear-gradient(120deg,#fff6db 0%,#ffe9f3 55%,#efe4ff 100%);border:1px solid #f6dcc0;border-radius:14px;padding:12px 14px;margin:0 0 14px}
 .keephead{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
@@ -382,8 +385,10 @@ function weekPage(){
       const p=byId('protocols',e.protocol);
       return `<div class="card" style="border-left-color:var(--${COLORS[e.status]||'purple'}-s)" data-open="experiments:${e.id}"><div class="t">${esc(e.title||'Untitled')}</div>
         ${tag(e.status)}<div class="m">${p?'📘 '+esc(p.title):''}${e.microscope?'<br>🔬 '+esc(e.microscope):''}</div></div>`}).join('');
+    /* medium changes (auto to-dos from split log and droplet runs) also show in the day column */
+    const mcs=DB.todos.filter(t=>t.autoFor&&t.due===ds).map(t=>`<div class="mc ${t.status==='Done'?'done':''}" data-open="todos:${t.id}" title="${esc(t.notes||'')}">💧 ${esc((t.title||'').replace(/^Medium change: /,''))}</div>`).join('');
     return `<div class="day ${ds===today?'today':i>4?'we':''}"><div class="dayh"><b>${d.toLocaleDateString(undefined,{weekday:'short'})}</b>${d.getDate()}.${d.getMonth()+1}.</div>
-      ${evs}${cards}<button class="ghost addday" data-newday="${ds}" title="New experiment">+ New</button>
+      ${evs}${mcs}${cards}<button class="ghost addday" data-newday="${ds}" title="New experiment">+ New</button>
 </div>`}).join('');
 
   // housekeeping checks
