@@ -160,6 +160,30 @@ textarea.block{width:100%;min-height:90px;border:1px solid var(--line);border-ra
 .chip{overflow-wrap:anywhere;background:var(--purple);border-radius:999px;padding:0 6px;font-size:12.5px;display:flex;gap:4px;align-items:center}
 .chip button{border:0;background:none;cursor:pointer;color:var(--muted);padding:0}
 .hint{font-size:12px;color:var(--muted)}
+#peek.wide{width:min(820px,100vw)}
+/* imaging settings of an experiment */
+.imgbox{background:#eef5ff;border-left:4px solid var(--blue-s);border-radius:12px;padding:12px 14px;margin:14px 0}
+.imgbox .prop{grid-template-columns:130px 1fr}
+.imgbox input,.imgbox select{border:1px solid #cfe0fb;background:#fff;border-radius:6px;padding:3px 6px}
+.imgbox .row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.imgbox .row input,.imgbox .row select{width:auto}
+.imgbox .row label{display:flex;gap:4px;align-items:center}
+.imgsum{margin-top:8px;font-size:13px;background:#fff;border-radius:8px;padding:6px 10px}
+/* protocol step builder */
+.step{display:grid;grid-template-columns:30px 1fr auto;gap:8px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px;margin:8px 0;box-shadow:var(--shadow)}
+.step .num{width:26px;height:26px;border-radius:50%;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;display:grid;place-items:center;font-weight:600;font-size:12.5px}
+.step textarea{width:100%;border:1px solid transparent;border-radius:6px;padding:4px 6px;min-height:46px;resize:vertical;background:none}
+.step textarea:hover,.step textarea:focus{background:var(--hover);outline:none}
+.stepmeta{display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:12.5px;margin:4px 0}
+.stepmeta input{border:1px solid var(--line);border-radius:6px;padding:2px 6px;width:140px;background:var(--bg)}
+.step .chips{padding:3px 0}
+.chip.rg{background:var(--green)}
+.chip.rg input{border:0;background:rgba(255,255,255,.7);border-radius:999px;width:90px;padding:0 6px;font-size:12px}
+.rgadd{border:1px dashed #c4b5fd;border-radius:999px;padding:1px 10px;font-size:12.5px;background:none;width:220px}
+.sbtn{display:flex;flex-direction:column;gap:0}
+.sbtn .ghost{padding:1px 6px}
+.sec{display:flex;gap:8px;align-items:center;margin:18px 0 4px}
+.sec input{flex:1;font-weight:700;font-size:15px;color:#4c1d95;border:0;border-bottom:2px solid var(--accentsoft);background:none;padding:4px 2px;outline:none}
 @media (max-width:760px){
   body{flex-direction:column}
   #sb{width:100%;height:auto;position:static;flex-direction:row;overflow-x:auto;padding:8px 16px;border-right:0;border-bottom:1px solid var(--line)}
@@ -193,7 +217,8 @@ const COLORS = {Planned:'blue',Running:'yellow',Done:'green',Cancelled:'gray','D
   'Cell culture':'green',Microfabrication:'gray',Microfluidics:'blue',Differentiation:'purple',Staining:'pink','Live imaging':'yellow','Flow cytometry':'orange','Molecular biology':'brown',Treatment:'red',
   'Primary antibody':'blue','Secondary antibody':'purple','Dye / stain':'pink','Chemical / buffer':'gray','Medium / supplement':'green','Drug / treatment':'red','Plasmid / virus':'orange',Kit:'brown',Consumable:'yellow',
   Open:'blue','In progress':'yellow',Waiting:'purple',High:'red',Medium:'orange','Low prio':'gray','Watch out':'orange','To-do':'gray',Email:'blue',Slack:'purple',Manual:'gray',Paper:'green',Latest:'blue',
-  Birthday:'pink','Talk / seminar':'orange',Meeting:'blue','Lab event':'green',Holiday:'yellow',Other:'gray'};
+  Birthday:'pink','Talk / seminar':'orange',Meeting:'blue','Lab event':'green',Holiday:'yellow',Other:'gray',
+  Confocal:'purple','Spinning disk':'blue',Widefield:'green',TIRF:'orange','Light sheet':'pink',Working:'green',Limited:'yellow','Out of service':'red',Yes:'green',No:'gray'};
 
 /* Each "database" and its properties. t = type: text, date, number, select, long, rel (one link), rels (many links) */
 const SCHEMA = {
@@ -204,8 +229,8 @@ const SCHEMA = {
     {k:'protocol',t:'rel',l:'Protocol',c:'protocols'},
     {k:'plan',t:'select',l:'After droplets',o:['Stop after CHIR','Cardiac differentiation'],only:'droplet'},
     {k:'cells',t:'rels',l:'Cells',c:'cells'},
-    {k:'microscope',t:'text',l:'Microscope'},
-    {k:'imaging',t:'long',l:'Imaging plan',ph:'Objective, channels / filters, exposure, z-stack, positions, time-lapse interval...'},
+    {k:'microscope',t:'scope',l:'Microscope'},
+    {k:'imaging',t:'long',l:'Imaging notes',ph:'Anything else: laser power, exposure, gain, where the images are saved...'},
     {k:'controls',t:'long',l:'Controls',ph:'e.g. untreated, secondary-only, single stains for bleed-through...'},
     {k:'deviations',t:'long',l:'Deviations from protocol',ph:'What did you do differently? Why?'},
     {k:'results',t:'long',l:'Results and notes',ph:'Where are the images saved? Segmentation / quantification notes...'}]},
@@ -269,7 +294,17 @@ const SCHEMA = {
     {k:'lot',t:'text',l:'Lot'},
     {k:'location',t:'text',l:'Location'},
     {k:'expires',t:'date',l:'Expires'},
-    {k:'notes',t:'long',l:'Notes / recipe'}]}
+    {k:'notes',t:'long',l:'Notes / recipe'}]},
+  microscopes:{label:'Microscopes',icon:'🔬',one:'microscope',tabsBy:'type',cols:['title','type','status','incubation','objectives','room'],fields:[
+    {k:'title',t:'text',l:'Microscope'},
+    {k:'type',t:'select',l:'Type',o:['Confocal','Spinning disk','Widefield','TIRF','Light sheet','Other']},
+    {k:'status',t:'select',l:'Status',o:['Working','Limited','Out of service']},
+    {k:'incubation',t:'select',l:'Live imaging (37 °C, CO2)',o:['Yes','No']},
+    {k:'room',t:'text',l:'Room'},
+    {k:'booking',t:'text',l:'Name in booking calendar'},
+    {k:'objectives',t:'long',l:'Objectives',ph:'One per line, e.g.\n10x / 0.40 air\n20x / 0.75 multi-immersion\n63x / 1.40 oil'},
+    {k:'channels',t:'long',l:'Lasers / channels',ph:'e.g. 405, 488, 561, 638 nm'},
+    {k:'notes',t:'long',l:'Notes'}]}
 };
 
 /* ============ Data (saved in this browser only) ============ */
@@ -368,6 +403,136 @@ function byId(c,id){return DB[c].find(r=>r.id===id)}
 function tag(v){if(!v)return '';return `<span class="tag" style="background:var(--${COLORS[v]||'gray'})">${esc(v)}</span>`}
 function link(c,id){const r=byId(c,id);return r?`<span class="tag" style="background:var(--gray)">${SCHEMA[c].icon} ${esc(r.title||'Untitled')}</span>`:''}
 
+/* ============ Microscopes + imaging settings ============ */
+/* An experiment stores the microscope by its name (text, like before) and the imaging settings in e.img:
+   {objective, mode:'Snapshot'|'Time-lapse', interval, iunit, duration, dunit, z:true/false, zrange, zstep, channels, positions, incub} */
+function scopeByName(n){return n?DB.microscopes.find(m=>(m.title||'')===n):null}
+function lines(t){return String(t||'').split('\n').map(s=>s.trim()).filter(Boolean)}
+const UNIT_MIN={s:1/60,min:1,h:60,d:1440};
+/* numbers for the summary: time points, z slices, channels, positions, total images */
+function imgCounts(g){g=g||{};
+  const tl=g.mode==='Time-lapse', iv=+g.interval*UNIT_MIN[g.iunit||'min'], du=+g.duration*UNIT_MIN[g.dunit||'h'];
+  const t=tl&&iv>0&&du>0?Math.floor(du/iv)+1:1;
+  const z=g.z&&+g.zstep>0&&+g.zrange>0?Math.floor(+g.zrange/+g.zstep)+1:1;
+  const c=Math.max(1,String(g.channels||'').split(/[,;+\/]/).map(s=>s.trim()).filter(Boolean).length);
+  const p=Math.max(1,+g.positions||1);
+  return {t,z,c,p,total:t*z*c*p}}
+function imgShort(e){const g=e.img||{}, b=[];
+  if(g.objective)b.push(g.objective.split('/')[0].trim());
+  if(g.mode==='Time-lapse'&&g.duration)b.push(`time-lapse ${g.duration} ${g.dunit||'h'}${g.interval?` every ${g.interval} ${g.iunit||'min'}`:''}`);
+  if(g.z&&g.zrange)b.push(`z ${g.zrange} µm${g.zstep?' / '+g.zstep+' µm':''}`);
+  if(g.channels)b.push(g.channels);
+  return b.join(' · ')}
+function hasImaging(e){const g=e.img||{};return !!(e.imaging||g.objective||g.mode||g.channels)}
+function imgBlock(r){
+  const g=r.img||{}, m=scopeByName(r.microscope), objs=lines(m?.objectives);
+  if(g.objective&&!objs.includes(g.objective))objs.push(g.objective);
+  const inp=(k,ph,w,type='text')=>`<input data-img="${k}" type="${type}" value="${esc(g[k]??'')}" placeholder="${esc(ph)}" style="width:${w}px"${type==='number'?' min="0" step="any"':''}>`;
+  const sel=(k,opts,def)=>`<select data-img="${k}">${opts.map(o=>`<option ${(g[k]||def)===o?'selected':''}>${esc(o)}</option>`).join('')}</select>`;
+  const obj=objs.length?`<select data-img="objective"><option value="">—</option>${objs.map(o=>`<option ${g.objective===o?'selected':''}>${esc(o)}</option>`).join('')}</select>`
+    :`${inp('objective','e.g. 20x / 0.75',180)} <span class="hint">${m?'Add the objectives on the microscope page to pick them here.':''}</span>`;
+  const tl=g.mode==='Time-lapse';
+  const warn=tl&&m&&m.incubation==='No'?`<div class="callout warn" style="margin:6px 0"><span>⚠️</span><div>${esc(m.title)} has no incubation (37 °C / CO2) in your list. For a time-lapse of live cells pick a microscope with an incubation chamber.</div></div>`:'';
+  const out=m&&m.status==='Out of service'?`<div class="callout warn" style="margin:6px 0"><span>⚠️</span><div>${esc(m.title)} is marked <b>Out of service</b>.</div></div>`:'';
+  const others=DB.experiments.filter(x=>x.id!==r.id&&x.img&&(x.img.objective||x.img.mode)).sort((a,b)=>(b.date||'').localeCompare(a.date||'')).slice(0,30);
+  return `<div class="imgbox"><b>🔬 Imaging settings</b>${out}${warn}
+    <div class="prop"><label>Objective</label><div class="row">${obj}</div></div>
+    <div class="prop"><label>Mode</label><div class="row">${sel('mode',['Snapshot','Time-lapse'],'Snapshot')}</div></div>
+    ${tl?`<div class="prop"><label>Time interval</label><div class="row">every ${inp('interval','10',70,'number')} ${sel('iunit',['s','min','h'],'min')}</div></div>
+    <div class="prop"><label>Total duration</label><div class="row">${inp('duration','48',70,'number')} ${sel('dunit',['min','h','d'],'h')}</div></div>
+    <div class="prop"><label>Incubation</label><div class="row"><label><input type="checkbox" data-img="incub" ${g.incub?'checked':''}> 37 °C, 5 % CO2</label></div></div>`:''}
+    <div class="prop"><label>Z-stack</label><div class="row"><label><input type="checkbox" data-img="z" ${g.z?'checked':''}> yes</label>
+      ${g.z?`range ${inp('zrange','50',70,'number')} µm, step ${inp('zstep','2',60,'number')} µm`:''}</div></div>
+    <div class="prop"><label>Channels</label><div class="row">${inp('channels','e.g. DAPI, 488, 561',260)}</div></div>
+    ${m&&m.channels?`<div class="prop"><label></label><div class="hint">On this microscope: ${esc(lines(m.channels).join(', '))}</div></div>`:''}
+    <div class="prop"><label>Positions</label><div class="row">${inp('positions','1',70,'number')} <span class="hint">wells / droplets / fields</span></div></div>
+    <div class="imgsum" id="imgsum">${imgSumHtml(g)}</div>
+    ${others.length?`<div class="row" style="margin-top:8px"><span class="hint">Copy settings from</span><select id="imgcopy" style="max-width:320px"><option value="">— pick an experiment —</option>${others.map(x=>`<option value="${x.id}">${esc((x.date?nice(x.date)+' · ':'')+(x.title||'Untitled'))}</option>`).join('')}</select></div>`:''}
+  </div>`}
+function imgSumHtml(g){const n=imgCounts(g);
+  if(!g||!(g.mode||g.z||g.channels||g.positions))return '<span class="hint">Fill in the settings to see how many images you will get.</span>';
+  return `📸 <b>${n.total.toLocaleString()}</b> images = ${n.t} time point${n.t>1?'s':''} × ${n.z} z-slice${n.z>1?'s':''} × ${n.c} channel${n.c>1?'s':''} × ${n.p} position${n.p>1?'s':''}
+    <div class="hint">Useful for planning disk space and the segmentation / quantification later.</div>`}
+
+/* ============ Protocol step builder (like protocols.io) ============ */
+/* p.stepList = [{id, sec:true, text}  (a section header)
+                 {id, text, dur, temp, rg:[{id: reagent id, amt: '500 µL'}]}  (a step)]
+   p.steps (plain text) is written from it automatically, so everything that reads p.steps keeps working. */
+function stepsText(p){let n=0;return (p.stepList||[]).map(s=>{if(s.sec)return '\n'+(s.text||'');n++;
+  const rg=(s.rg||[]).map(x=>{const r=byId('reagents',x.id);return r?r.title+(x.amt?' ('+x.amt+')':''):''}).filter(Boolean);
+  const meta=[s.dur&&'Time: '+s.dur,s.temp&&'Temp: '+s.temp,rg.length&&'Reagents: '+rg.join(', ')].filter(Boolean).join(' · ');
+  return n+'. '+(s.text||'')+(meta?'\n   '+meta:'')}).join('\n').trim()}
+function syncProto(p){if(!p.stepList)return;p.steps=stepsText(p);
+  const ids=p.stepList.flatMap(s=>(s.rg||[]).map(x=>x.id)).filter(id=>byId('reagents',id));
+  p.reagents=[...new Set([...(p.reagents||[]),...ids])]}
+/* names a reagent can appear under in a text: "Paraformaldehyde (PFA) 4%" -> full name, "Paraformaldehyde 4%", "Paraformaldehyde", "PFA" */
+function rgNames(r){const t=(r.title||'').trim(), out=new Set([t]);
+  const bare=t.replace(/\s*\([^)]*\)\s*/g,' ').trim();out.add(bare);out.add(bare.replace(/\s+\d+(\.\d+)?\s*%$/,'').trim());
+  (t.match(/\(([^)]+)\)/g)||[]).forEach(m=>{const a=m.slice(1,-1).trim();if(a.length>=3&&!/\s/.test(a)&&!/^\d/.test(a))out.add(a)});
+  return [...out].filter(n=>n.length>=3)}
+const reEsc=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+/* turn the old plain-text steps into single steps; reagents from your list that are named in a step are linked automatically */
+function textToSteps(text){
+  const out=[];let cur=null;
+  for(const raw of String(text||'').split('\n')){const l=raw.trim();if(!l)continue;
+    let m;
+    if((m=l.match(/^(\d+)\s*[.)]\s*(.*)$/))){cur={id:uid(),text:m[2],dur:'',temp:'',rg:[]};out.push(cur)}
+    else if(/^[A-Z][.)]\s+/.test(l)||(/:$/.test(l)&&l.length<70)){out.push({id:uid(),sec:true,text:l.replace(/:$/,'')});cur=null}
+    else if(cur)cur.text+='\n'+l;
+    else{cur={id:uid(),text:l,dur:'',temp:'',rg:[]};out.push(cur)}}
+  const rgs=DB.reagents.filter(r=>(r.title||'').trim().length>=3);
+  out.forEach(s=>{if(s.sec)return;
+    /* find every place a reagent is named; a short name inside a longer match (PBS inside PBS+/+) is ignored */
+    const hits=[];rgs.forEach(r=>rgNames(r).forEach(n=>{const re=new RegExp('(^|[^\\w])('+reEsc(n)+')(?=$|[^\\w])','gi');let m;
+      while((m=re.exec(s.text))){const a=m.index+m[1].length;hits.push({id:r.id,a,b:a+m[2].length})}}));
+    hits.filter(h=>!hits.some(o=>o.a<=h.a&&o.b>=h.b&&o.b-o.a>h.b-h.a)).forEach(h=>{if(!s.rg.some(x=>x.id===h.id))s.rg.push({id:h.id,amt:''})});
+    const t=s.text.match(/(\d+(?:[.,]\d+)?\s*(?:-\s*\d+\s*)?(?:min|h|hours?|s|sec|days?|d)\b)/i);if(t)s.dur=t[1];
+    const c=s.text.match(/(-?\d+\s*°C|\bRT\b|room temperature)/i);if(c)s.temp=c[1]});
+  return out}
+function builderHtml(p){
+  if(!p.stepList)return `<div class="lbl">Steps</div>
+    <div class="callout"><span>🧩</span><div><b>Step builder</b><div class="hint">Turn this protocol into single steps with time, temperature and reagents from your reagent list (like protocols.io). Reagents named in the text are linked automatically. Your current text is kept below the steps.</div>
+    <div style="margin-top:6px"><button class="btn pri" id="tobuilder">Convert to steps</button></div></div></div>
+    <textarea class="block" data-f="steps" style="min-height:420px" placeholder="1. ...\n2. ...">${esc(p.steps)}</textarea>`;
+  let n=0;const rows=p.stepList.map((s,i)=>{
+    const btns=`<div class="sbtn"><button class="ghost" data-mv="${i}:-1" title="Move up">↑</button><button class="ghost" data-mv="${i}:1" title="Move down">↓</button><button class="ghost" data-sdel="${i}" title="Delete">✕</button></div>`;
+    if(s.sec)return `<div class="sec"><input data-st="${i}:text" value="${esc(s.text)}" placeholder="Section name, e.g. Day 1: fixation">${btns}</div>`;
+    n++;
+    const chips=(s.rg||[]).map((x,j)=>{const r=byId('reagents',x.id);if(!r)return '';
+      return `<span class="chip rg" title="${esc(r.type||'')}${r.location?' · '+esc(r.location):''}"><a href="#" data-peek="reagents:${r.id}" style="text-decoration:none">${esc(r.title)}</a>${r.status&&r.status!=='OK'?' '+tag(r.status):''}<input data-amt="${i}:${j}" value="${esc(x.amt)}" placeholder="amount"><button data-rgdel="${i}:${j}" title="Remove">×</button></span>`}).join('');
+    return `<div class="step"><span class="num">${n}</span><div>
+      <textarea data-st="${i}:text" placeholder="What do you do in this step?">${esc(s.text)}</textarea>
+      <div class="stepmeta">⏱ <input data-st="${i}:dur" value="${esc(s.dur)}" placeholder="Time, e.g. 10 min"> 🌡 <input data-st="${i}:temp" value="${esc(s.temp)}" placeholder="Temp., e.g. RT, 4 °C"></div>
+      <div class="chips">🧴 ${chips}<input class="rgadd" list="rglist" data-rgadd="${i}" placeholder="+ reagent (type to search)"></div>
+      </div>${btns}</div>`}).join('');
+  return `<div class="lbl">Steps <span class="hint">· ${n} step${n===1?'':'s'}</span></div>
+    <datalist id="rglist">${DB.reagents.slice().sort((a,b)=>(a.title||'').localeCompare(b.title||'')).map(r=>`<option value="${esc(r.title)}">${esc(r.type||'')}</option>`).join('')}</datalist>
+    ${rows||'<div class="hint">No steps yet. Add the first one below.</div>'}
+    <div class="toolbar"><button class="btn pri" data-sadd="step">+ Step</button><button class="btn" data-sadd="sec">+ Section</button></div>
+    <div class="hint">Reagents you add to a step are also added to “Reagents needed”, so the week page can warn you when a stock is low.</div>
+    <details style="margin-top:10px"><summary class="hint" style="cursor:pointer">Plain text version (for copying)</summary><textarea class="block" readonly style="min-height:200px">${esc(stepsText(p))}</textarea></details>
+    ${p.stepsOriginal?`<details style="margin-top:6px"><summary class="hint" style="cursor:pointer">Original text before converting</summary><textarea class="block" readonly style="min-height:200px">${esc(p.stepsOriginal)}</textarea></details>`:''}`}
+function bindBuilder(p,c,id){
+  const box=$('#peekin'), again=()=>{syncProto(p);save();refreshMain();const y=$('#peek').scrollTop;openPeek(c,id);$('#peek').scrollTop=y};
+  const tb=$('#tobuilder');if(tb)tb.onclick=()=>{p.stepsOriginal=p.steps||'';p.stepList=textToSteps(p.steps);if(!p.stepList.length)p.stepList=[{id:uid(),text:'',dur:'',temp:'',rg:[]}];again()};
+  if(!p.stepList)return;
+  box.querySelectorAll('[data-st]').forEach(el=>el.oninput=()=>{const [i,k]=el.dataset.st.split(':');p.stepList[i][k]=el.value;syncProto(p);save();refreshMain()});
+  box.querySelectorAll('[data-amt]').forEach(el=>el.oninput=()=>{const [i,j]=el.dataset.amt.split(':');p.stepList[i].rg[j].amt=el.value;syncProto(p);save()});
+  box.querySelectorAll('[data-rgdel]').forEach(el=>el.onclick=()=>{const [i,j]=el.dataset.rgdel.split(':');p.stepList[i].rg.splice(j,1);again()});
+  box.querySelectorAll('[data-sdel]').forEach(el=>el.onclick=()=>{const i=+el.dataset.sdel, s=p.stepList[i];
+    if((s.text||'').trim()&&!confirm('Delete this '+(s.sec?'section':'step')+'?'))return;p.stepList.splice(i,1);again()});
+  box.querySelectorAll('[data-mv]').forEach(el=>el.onclick=()=>{const [i,d]=el.dataset.mv.split(':').map(Number), j=i+d;if(j<0||j>=p.stepList.length)return;
+    [p.stepList[i],p.stepList[j]]=[p.stepList[j],p.stepList[i]];again()});
+  box.querySelectorAll('[data-sadd]').forEach(el=>el.onclick=()=>{p.stepList.push(el.dataset.sadd==='sec'?{id:uid(),sec:true,text:''}:{id:uid(),text:'',dur:'',temp:'',rg:[]});again();
+    const all=box.querySelectorAll(el.dataset.sadd==='sec'?'.sec input':'.step textarea');if(all.length)all[all.length-1].focus()});
+  box.querySelectorAll('[data-rgadd]').forEach(el=>{const add=()=>{const v=el.value.trim();if(!v)return;const s=p.stepList[+el.dataset.rgadd];
+    let r=DB.reagents.find(x=>(x.title||'').trim().toLowerCase()===v.toLowerCase());
+    if(!r){if(!confirm(`“${v}” is not in your reagent list yet. Add it as a new reagent?`)){el.value='';return}
+      r={id:uid(),title:v,status:'OK'};DB.reagents.push(r)}
+    if(!s.rg.some(x=>x.id===r.id))s.rg.push({id:r.id,amt:r.dilution||''});again()};
+    el.onchange=add;el.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();add()}}});
+}
+
 /* ============ Navigation ============ */
 let view='week', weekOffset=0, peekRef=null, tabSel={};
 function sidebar(){
@@ -401,7 +566,7 @@ function weekPage(){
     const cards=exps.filter(e=>e.date===ds).map(e=>{
       const p=byId('protocols',e.protocol);
       return `<div class="card" style="border-left-color:var(--${COLORS[e.status]||'purple'}-s)" data-open="experiments:${e.id}"><div class="t">${esc(e.title||'Untitled')}</div>
-        ${tag(e.status)}<div class="m">${p?'📘 '+esc(p.title):''}${e.microscope?'<br>🔬 '+esc(e.microscope):''}</div></div>`}).join('');
+        ${tag(e.status)}<div class="m">${p?'📘 '+esc(p.title):''}${e.microscope?'<br>🔬 '+esc(e.microscope):''}${e.img&&e.img.objective?' · '+esc(e.img.objective.split('/')[0].trim()):''}</div></div>`}).join('');
     /* own events (birthdays, talks ...) */
     const own=DB.myevents.filter(x=>x.date===ds).sort((a,b)=>(a.time||'').localeCompare(b.time||'')).map(x=>`<div class="myev k-${EVKIND[x.kind]||'other'}" data-open="myevents:${x.id}">${EVICON[x.kind]||'📌'} ${x.time?`<span class="evt">${esc(x.time)}</span> `:''}${esc(x.title||'Untitled')}</div>`).join('');
     /* medium changes (auto to-dos from split log and droplet runs) also show in the day column */
@@ -415,7 +580,7 @@ function weekPage(){
   const short=new Map();
   exps.forEach(e=>{const p=byId('protocols',e.protocol); (p?.reagents||[]).forEach(rid=>{const r=byId('reagents',rid);
     if(r && ['Low','Out','Make new'].includes(r.status)){if(!short.has(r.id))short.set(r.id,{r,ex:[]});short.get(r.id).ex.push(e.title||'Untitled')}})});
-  const noProto=exps.filter(e=>!e.protocol), noCtrl=exps.filter(e=>!e.controls), noImg=exps.filter(e=>!e.imaging);
+  const noProto=exps.filter(e=>!e.protocol), noCtrl=exps.filter(e=>!e.controls), noImg=exps.filter(e=>!hasImaging(e));
   const scopes=exps.filter(e=>e.microscope);
   const notes=DB.weeks[wk]?.notes||'';
   const weekNo=isoWeek(mon);
@@ -435,7 +600,7 @@ function weekPage(){
      ${noProto.map(e=>`<li>No protocol linked: <a href="#" data-open="experiments:${e.id}">${esc(e.title||'Untitled')}</a></li>`).join('')}
      ${noCtrl.map(e=>`<li>No controls planned: <a href="#" data-open="experiments:${e.id}">${esc(e.title||'Untitled')}</a></li>`).join('')}
      ${noImg.map(e=>`<li>No imaging plan: <a href="#" data-open="experiments:${e.id}">${esc(e.title||'Untitled')}</a></li>`).join('')}</ul></div></div>`:''}
-  <div class="callout c-blue"><span>🔬</span><div><b>Microscopes to book</b>${scopes.length?`<ul class="plain">${scopes.map(e=>`<li>${nice(e.date)}: ${esc(e.microscope)} for ${esc(e.title)}</li>`).join('')}</ul>`:'<div class="hint">No microscope set on this week\'s experiments.</div>'}
+  <div class="callout c-blue"><span>🔬</span><div><b>Microscopes to book</b>${scopes.length?`<ul class="plain">${scopes.map(e=>`<li>${nice(e.date)}: <b>${esc(e.microscope)}</b> for <a href="#" data-open="experiments:${e.id}">${esc(e.title)}</a>${imgShort(e)?` <span class="hint">· ${esc(imgShort(e))}</span>`:''}${scopeByName(e.microscope)?.status==='Out of service'?' '+tag('Out of service'):''}</li>`).join('')}</ul>`:'<div class="hint">No microscope set on this week\'s experiments.</div>'}
     <div style="margin-top:6px"><a class="btn" href="${BOOKING_URL}" target="_blank" rel="noopener">Open booking calendar ↗</a></div></div></div>
 
   <h2>🗒️ Notes for this week</h2>
@@ -585,6 +750,7 @@ function cell(f,r){
   if(f.t==='select')return tag(v);
   if(f.t==='date')return esc(nice(v));
   if(f.t==='rel')return link(f.c,v);
+  if(f.t==='long')return esc(lines(v).join(' · '));
   if(f.t==='rels'){const a=v||[];return a.slice(0,3).map(id=>link(f.c,id)).join('')+(a.length>3?`<span class="hint">+${a.length-3} more</span>`:'')}
   return esc(v);
 }
@@ -599,6 +765,7 @@ function tablePage(c){
     if(cur)rows=rows.filter(r=>r[s.tabsBy]===cur);}
   return `<div class="page"><div class="pico">${s.icon}</div><h1>${s.label}</h1>
    ${tabs}<div class="toolbar"><button class="btn pri" data-new="${c}">+ New ${s.one}</button><span class="hint">Click a row to open it.</span></div>
+   ${c==='microscopes'?`<div class="callout c-blue"><span>🔬</span><div>Your microscopes, their objectives and channels. When you plan an experiment you pick the microscope here, and then the objective from its list. ${DB.microscopes.length?'':'<b>Tip:</b> load the prepared list with “Import backup” (file <i>WellPlanned_import_microscopes.json</i>).'} <a href="${BOOKING_URL}" target="_blank" rel="noopener">Booking calendar ↗</a></div></div>`:''}
    <div class="tblwrap"><table><thead><tr>${cols.map(f=>`<th>${esc(f.l)}</th>`).join('')}</tr></thead><tbody>
    ${rows.map(r=>`<tr class="row" data-open="${c}:${r.id}">${cols.map((f,i)=>`<td class="${i?'':'ttl'}">${i?cell(f,r):'📄 '+esc(r.title||'Untitled')}</td>`).join('')}</tr>`).join('')||`<tr><td class="empty" colspan="${cols.length}">Empty. Click “+ New” to add one.</td></tr>`}
    </tbody></table></div></div>`;
@@ -611,16 +778,19 @@ function openPeek(c,id){
     let input;
     if(f.t==='select')input=`<select data-f="${f.k}"><option value=""></option>${f.o.map(o=>`<option ${r[f.k]===o?'selected':''}>${esc(o)}</option>`).join('')}</select>`;
     else if(f.t==='rel')input=`<select data-f="${f.k}"><option value="">—</option>${DB[f.c].map(o=>`<option value="${o.id}" ${r[f.k]===o.id?'selected':''}>${esc(o.title||'Untitled')}</option>`).join('')}</select>`;
+    else if(f.t==='scope'){const names=DB.microscopes.map(m=>m.title||'').filter(Boolean);if(r[f.k]&&!names.includes(r[f.k]))names.push(r[f.k]);
+      input=`<select data-f="${f.k}"><option value="">—</option>${names.map(n=>{const m=scopeByName(n);return `<option value="${esc(n)}" ${r[f.k]===n?'selected':''}>${esc(n)}${m&&m.type?' · '+esc(m.type):''}${m&&m.status==='Out of service'?' (out of service)':''}</option>`}).join('')}<option value="__new">+ Add a microscope…</option></select>`}
     else if(f.t==='rels'){const cur=r[f.k]||[];
       input=`<div class="chips">${cur.map(id=>{const o=byId(f.c,id);return o?`<span class="chip">${esc(o.title||'Untitled')}<button data-unlink="${f.k}:${id}" title="Remove">×</button></span>`:''}).join('')}
         <select data-link="${f.k}" style="width:auto"><option value="">+ add</option>${DB[f.c].filter(o=>!cur.includes(o.id)).map(o=>`<option value="${o.id}">${esc(o.title||'Untitled')}</option>`).join('')}</select></div>`}
     else input=`<input data-f="${f.k}" type="${f.t==='date'?'date':f.t==='number'?'number':'text'}" value="${esc(r[f.k])}" placeholder="${esc(f.ph||'Empty')}">`;
     return `<div class="prop"><label>${esc(f.l)}</label>${input}</div>`}).join('');
-  const longs=s.fields.filter(f=>f.t==='long').map(f=>`<div class="lbl">${esc(f.l)}</div><textarea class="block" data-f="${f.k}" style="${f.tall?'min-height:420px':''}" placeholder="${esc(f.ph||'')}">${esc(r[f.k])}</textarea>`).join('');
+  const longs=s.fields.filter(f=>f.t==='long'&&!(c==='protocols'&&f.k==='steps')).map(f=>`<div class="lbl">${esc(f.l)}</div><textarea class="block" data-f="${f.k}" style="${f.tall?'min-height:420px':''}" placeholder="${esc(f.ph||'')}">${esc(r[f.k])}</textarea>`).join('');
   let extra='';
   if(c==='experiments'){const p=byId('protocols',r.protocol);
+    extra+=imgBlock(r);
     if(p){const rs=(p.reagents||[]).map(id=>byId('reagents',id)).filter(Boolean);
-      extra=`<div class="callout"><span>📘</span><div><b>From protocol “${esc(p.title)}”</b>
+      extra+=`<div class="callout"><span>📘</span><div><b>From protocol “${esc(p.title)}”</b>
       ${rs.length?`<div>Reagents: ${rs.map(x=>`${esc(x.title)} ${tag(x.status)}`).join(' ')}</div>`:''}
       ${p.controls?`<div class="hint" style="white-space:pre-wrap">Standard controls: ${esc(p.controls)}</div>`:''}</div></div>`}
     if(isDropletRun(r)){
@@ -642,13 +812,20 @@ function openPeek(c,id){
   $('#peekin').innerHTML=`<div class="ptop"><span class="hint">${s.icon} ${esc(s.label)}</span>
      <span>${c==='experiments'&&r.date?`<a class="ghost" target="_blank" rel="noopener" href="${gcalLink(r)}">+ Google Calendar</a>`:''}${c==='todos'&&r.due?`<a class="ghost" target="_blank" rel="noopener" href="${gcalTodo(r)}">+ Google Calendar</a>`:''}<button class="ghost" id="dup">Duplicate</button><button class="ghost" id="del">Delete</button><button class="ghost" id="close">✕ Close</button></span></div>
     <input class="ptitle" data-f="title" value="${esc(r.title)}" placeholder="Untitled">
-    ${props}${extra}${longs}`;
+    ${props}${extra}${longs}${c==='protocols'?builderHtml(r):''}`;
+  $('#peek').classList.toggle('wide',c==='protocols');
   $('#peek').classList.add('open');
   $('#peekin').querySelectorAll('[data-f]').forEach(el=>{
     const ev=el.tagName==='SELECT'?'change':'input';
-    el.addEventListener(ev,()=>{r[el.dataset.f]=el.type==='number'?(el.value===''?'':Number(el.value)):el.value;if(c==='splits'&&r.cell)syncCell(r.cell);save();refreshMain();
+    el.addEventListener(ev,()=>{if(el.value==='__new'){el.value=r[el.dataset.f]||'';newRow('microscopes',{type:'Confocal',status:'Working'});return}
+      r[el.dataset.f]=el.type==='number'?(el.value===''?'':Number(el.value)):el.value;if(c==='splits'&&r.cell)syncCell(r.cell);save();refreshMain();
       if(el.tagName==='SELECT')openPeek(c,id)});
   });
+  if(c==='protocols')bindBuilder(r,c,id);
+  $('#peekin').querySelectorAll('[data-img]').forEach(el=>{const k=el.dataset.img, live=el.tagName==='INPUT'&&el.type!=='checkbox';
+    el.addEventListener(live?'input':'change',()=>{const g=(r.img||={});g[k]=el.type==='checkbox'?el.checked:el.value;save();refreshMain();
+      if(live){const sm=$('#imgsum');if(sm)sm.innerHTML=imgSumHtml(g)}else{const y=$('#peek').scrollTop;openPeek(c,id);$('#peek').scrollTop=y}})});
+  const ic=$('#imgcopy');if(ic)ic.onchange=()=>{const src=byId('experiments',ic.value);if(!src)return;r.img=JSON.parse(JSON.stringify(src.img||{}));if(!r.microscope&&src.microscope)r.microscope=src.microscope;save();refreshMain();openPeek(c,id)};
   $('#peekin').querySelectorAll('[data-plan]').forEach(b=>b.onclick=()=>{r.plan=b.dataset.plan;save();refreshMain();openPeek(c,id)});
   if(c==='experiments'){const di=$('#peekin').querySelector('[data-f="date"]');if(di)di.addEventListener('change',()=>openPeek(c,id))}
   const pi=$('#planics');if(pi)pi.onclick=()=>{if(DB.settings?.gClientId){addPlanToGoogle(r,pi);return}
@@ -666,7 +843,7 @@ function openPeek(c,id){
 function gcalTodo(t){const d=t.due.replace(/-/g,''),n=iso(addDays(parse(t.due),1)).replace(/-/g,'');
   return 'https://calendar.google.com/calendar/render?action=TEMPLATE&text='+encodeURIComponent('✅ '+(t.title||'To-do'))+'&dates='+d+'/'+n+'&details='+encodeURIComponent(t.notes||'')}
 function gcalLink(r){const d=r.date.replace(/-/g,''),n=iso(addDays(parse(r.date),1)).replace(/-/g,'');const p=byId('protocols',r.protocol);
-  const det=[p?'Protocol: '+p.title:'',r.microscope?'Microscope: '+r.microscope:'',r.imaging?'Imaging: '+r.imaging:'',r.controls?'Controls: '+r.controls:''].filter(Boolean).join('\n');
+  const det=[p?'Protocol: '+p.title:'',r.microscope?'Microscope: '+r.microscope:'',imgShort(r)?'Settings: '+imgShort(r):'',r.imaging?'Imaging: '+r.imaging:'',r.controls?'Controls: '+r.controls:''].filter(Boolean).join('\n');
   return 'https://calendar.google.com/calendar/render?action=TEMPLATE&text='+encodeURIComponent('🧪 '+(r.title||'Experiment'))+'&dates='+d+'/'+n+'&details='+encodeURIComponent(det)}
 /* the newest split in the log updates the cell line's "last split", ratio and passage */
 function syncCell(cid){const cl=byId('cells',cid);if(!cl)return;const last=DB.splits.filter(x=>x.cell===cid&&x.date).sort((a,b)=>b.date.localeCompare(a.date))[0];
@@ -674,7 +851,7 @@ function syncCell(cid){const cl=byId('cells',cid);if(!cl)return;const last=DB.sp
 function closePeek(){$('#peek').classList.remove('open');peekRef=null}
 function refreshMain(){const y=$('#main').scrollTop;$('#main').innerHTML=pageHtml();bindMain();if(view==='paper')listFiles();$('#main').scrollTop=y}
 const EVICON={Birthday:'🎂','Talk / seminar':'🎤',Meeting:'👥','Lab event':'🧪',Holiday:'🌴',Other:'📌'}, EVKIND={Birthday:'bday','Talk / seminar':'talk',Meeting:'meet','Lab event':'lab',Holiday:'hol'};
-function newRow(c,extra={}){const r={id:uid(),title:'',...extra};if(c==='experiments')r.status||='Planned';DB[c].push(r);save();refreshMain();openPeek(c,r.id);setTimeout(()=>$('.ptitle').focus(),50)}
+function newRow(c,extra={}){const r={id:uid(),title:'',...extra};if(c==='experiments')r.status||='Planned';if(c==='protocols'&&!('steps' in r))r.stepList=[];DB[c].push(r);save();refreshMain();openPeek(c,r.id);setTimeout(()=>$('.ptitle').focus(),50)}
 
 function bindMain(){
   const m=$('#main');
@@ -711,6 +888,7 @@ function mergeImport(d){
   upd.forEach(([ex,r])=>{if(DB.todos.includes(ex))return;for(const [k,v] of Object.entries(r))if(k!=='id')ex[k]=v});
   for(const c of Object.keys(SCHEMA))for(const f of SCHEMA[c].fields){if(f.t!=='rel'&&f.t!=='rels')continue;
     DB[c].forEach(r=>{if(f.t==='rel'&&map[r[f.k]])r[f.k]=map[r[f.k]];if(f.t==='rels'&&Array.isArray(r[f.k]))r[f.k]=[...new Set(r[f.k].map(x=>map[x]||x))]})}
+  DB.protocols.forEach(p=>(p.stepList||[]).forEach(s=>(s.rg||[]).forEach(x=>{if(map[x.id])x.id=map[x.id]})));
   save();closePeek();render();
   $('#main').insertAdjacentHTML('afterbegin',`<div class="page" style="padding-bottom:0"><div class="callout"><span>✅</span><div>Imported ${added} new entries${updated?` and updated ${updated} existing ones`:''}.</div></div></div>`);
 }
