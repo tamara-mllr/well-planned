@@ -97,6 +97,8 @@ table.mini{border-collapse:collapse;margin-top:6px;font-size:13px;width:100%}tab
 .calbar .btn{font-size:12.5px;padding:2px 8px}
 .calsetup{width:100%}
 .calsetup summary{cursor:pointer;font-size:12.5px}
+.inbox{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:13px;color:var(--muted);margin:-4px 0 10px}
+.inbox .btn{font-size:12.5px;padding:2px 8px}
 .ev{font-size:12px;line-height:1.3;background:var(--blue);border-left:3px solid var(--blue-s);border-radius:6px;padding:3px 6px;overflow-wrap:anywhere}
 .ev .evt{color:var(--muted);font-variant-numeric:tabular-nums}
 .addday{margin-top:auto;display:flex;flex-wrap:wrap;gap:0}
@@ -589,6 +591,7 @@ function weekPage(){
   <div class="sub">${mon.toLocaleDateString(undefined,{day:'numeric',month:'long'})} – ${sun.toLocaleDateString(undefined,{day:'numeric',month:'long',year:'numeric'})}</div>
   <div class="toolbar"><button class="btn" data-wk="-1">← Previous</button><button class="btn" data-wk="0">This week</button><button class="btn" data-wk="1">Next →</button></div>
   ${calBar()}
+  ${inboxBar()}
   <div class="week">${days}</div>
   ${todoPanel(mon)}
 
@@ -684,6 +687,39 @@ async function connectGoogle(){
     gTokenClient.requestAccessToken({prompt:''});
   }catch(e){calMsg=e.message;refreshMain()}
 }
+/* ============ Daily to-do inbox (Slack + email), loaded automatically ============
+   A daily task writes inbox.json to a PRIVATE GitHub repo. The page reads it with a read-only
+   key (fine-grained token) that is kept only in this browser (not in backups, not on GitHub).
+   Each to-do id is taken once: if you delete an item, it does not come back. */
+const INBOX_REPO_DEFAULT='tamara-mllr/well-planned-inbox', INBOX_KEY='wp.inboxToken';
+let inboxMsg='';
+function inboxToken(){try{return localStorage.getItem(INBOX_KEY)||''}catch(e){return ''}}
+function inboxRepo(){return DB.settings?.inboxRepo||INBOX_REPO_DEFAULT}
+function inboxBar(){
+  const tok=inboxToken(), upd=DB.inboxChecked?new Date(DB.inboxChecked).toLocaleString(undefined,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'';
+  const setup=`<details class="calsetup"><summary>${tok?'Change key':'Set up automatic loading'}</summary><div style="margin-top:6px;max-width:640px">
+    <div class="hint" style="margin-bottom:6px">Paste the read-only GitHub key for <b>${esc(inboxRepo())}</b>. It stays in this browser only.</div>
+    <div class="tpadd"><input id="inboxtok" type="password" placeholder="github_pat_…" autocomplete="off"><button class="btn" id="inboxsave">Save</button>${tok?'<button class="btn" id="inboxdel">Remove key</button>':''}</div></div></details>`;
+  return `<div class="inbox">📥 <span>${tok?`Slack + email to-dos load automatically${upd?` · checked ${upd}`:''}.`:'Slack + email to-dos: not loading automatically yet.'}</span>
+    ${tok?'<button class="btn" id="inboxsync">🔄 Check now</button>':''}${inboxMsg?`<span class="hint">${esc(inboxMsg)}</span>`:''}${setup}</div>`;
+}
+async function fetchInbox(manual){
+  const tok=inboxToken();if(!tok)return;
+  const r=await fetch(`https://api.github.com/repos/${inboxRepo()}/contents/inbox.json`,{cache:'no-store',headers:{Authorization:'Bearer '+tok,Accept:'application/vnd.github.raw+json'}});
+  if(r.status===401)throw new Error('The GitHub key is not valid any more (expired?). Make a new one and paste it under "Change key".');
+  if(r.status===404)throw new Error('Inbox not found. Check that the key may read '+inboxRepo()+'.');
+  if(!r.ok)throw new Error('GitHub answered '+r.status);
+  const d=JSON.parse((await r.text()).replace(/^﻿/,''));
+  const seen=new Set(DB.inboxSeen||=[]), have=new Set(DB.todos.map(t=>t.id)), titles=new Set(DB.todos.map(t=>(t.title||'').trim().toLowerCase()));
+  let added=0;
+  for(const t of d.todos||[]){if(!t||!t.id||seen.has(t.id))continue;seen.add(t.id);DB.inboxSeen.push(t.id);
+    if(have.has(t.id)||titles.has((t.title||'').trim().toLowerCase()))continue;
+    DB.todos.push({...t,status:t.status||'Open'});added++}
+  DB.inboxChecked=new Date().toISOString();
+  inboxMsg=added?`${added} new item${added>1?'s':''} added`:(manual?'Nothing new':'');
+  save();if(view==='week'||view==='todos'||added)refreshMain();
+}
+function checkInbox(manual){if(!inboxToken())return;fetchInbox(manual).catch(e=>{inboxMsg=e.message;if(view==='week')refreshMain()})}
 /* to-do panel next to the week: overdue, each day of the week, then no date */
 function todoPanel(mon){
   const pr={High:0,Medium:1,'Low prio':2}, today=iso(new Date()), wk=iso(mon), sun=iso(addDays(mon,6));
@@ -703,7 +739,7 @@ function todoPanel(mon){
   const opts=[...Array(7)].map((_,i)=>{const ds=iso(addDays(mon,i));return `<option value="${ds}" ${ds===def?'selected':''}>${addDays(mon,i).toLocaleDateString(undefined,{weekday:'short',day:'numeric'})}</option>`}).join('')+'<option value="">No date</option>';
   return `<section class="tpanel"><div class="tptop"><div class="tphead" style="gap:8px"><b>✅ To-dos</b><span class="count">${open} open</span></div>
     <div class="tpadd"><input id="todonew" placeholder="Add a to-do, press Enter"><select id="tododay" aria-label="Day">${opts}</select></div></div>
-    ${html?`<div class="tlist">${html}</div>`:'<div class="hint">Nothing yet. Add one above, or import the daily to-do file (email + Slack) with “Import backup”.</div>'}</section>`;
+    ${html?`<div class="tlist">${html}</div>`:'<div class="hint">Nothing yet. Add one above, or set up automatic loading of Slack + email to-dos (📥 above the week).</div>'}</section>`;
 }
 /* "Things to keep in mind": Watch-out items (heads-ups like a broken microscope or a missing order).
    They stay until ticked off or until their date has passed. */
@@ -864,6 +900,9 @@ function bindMain(){
     DB.todos.push({id:uid(),title:pn.value.trim(),status:'Open',source:'Paper',section:sec,order:Date.now()});save();refreshMain();const n=$('#papernew');if(n)n.focus();if($('#papersec'))$('#papersec').value=sec};
   const gs=$('#gsave');if(gs)gs.onclick=()=>{(DB.settings||={}).gClientId=$('#gclient').value.trim();localStorage.removeItem('wp.gtoken');calMsg='Saved. Now click Connect Google Calendar.';save();refreshMain()};
   const gy=$('#gsync');if(gy)gy.onclick=()=>{calMsg='Loading…';gy.disabled=true;connectGoogle()};
+  const is=$('#inboxsave');if(is)is.onclick=()=>{const v=$('#inboxtok').value.trim();if(!v)return;try{localStorage.setItem(INBOX_KEY,v)}catch(e){}inboxMsg='Loading…';refreshMain();checkInbox(true)};
+  const idl=$('#inboxdel');if(idl)idl.onclick=()=>{try{localStorage.removeItem(INBOX_KEY)}catch(e){}inboxMsg='Key removed';refreshMain()};
+  const isy=$('#inboxsync');if(isy)isy.onclick=()=>{inboxMsg='Loading…';isy.disabled=true;checkInbox(true)};
   const kn=$('#keepnew');if(kn)kn.onkeydown=e=>{if(e.key!=='Enter'||!kn.value.trim())return;
     DB.todos.push({id:uid(),title:kn.value.trim(),status:'Open',source:'Manual',kind:'Watch out'});save();refreshMain();const n=$('#keepnew');if(n)n.focus()};
   const tn=$('#todonew');if(tn)tn.onkeydown=e=>{if(e.key!=='Enter'||!tn.value.trim())return;const day=$('#tododay').value;
@@ -884,6 +923,8 @@ function mergeImport(d){
   const map={},upd=[];let added=0,updated=0;
   for(const c of Object.keys(SCHEMA)){(d[c]||[]).forEach(r=>{const ex=DB[c].find(x=>(x.title||'').trim().toLowerCase()===(r.title||'').trim().toLowerCase());
     if(ex){map[r.id]=ex.id;upd.push([ex,r]);updated++}else{map[r.id]=r.id;DB[c].push(r);added++}})}
+  /* to-dos loaded by hand count as seen, so the automatic inbox does not add them again */
+  (d.todos||[]).forEach(t=>{if(t.id&&!(DB.inboxSeen||=[]).includes(t.id))DB.inboxSeen.push(t.id)});
   /* existing entries with the same name: fields in the pack are updated, your other fields (stock, location, ...) stay */
   upd.forEach(([ex,r])=>{if(DB.todos.includes(ex))return;for(const [k,v] of Object.entries(r))if(k!=='id')ex[k]=v});
   for(const c of Object.keys(SCHEMA))for(const f of SCHEMA[c].fields){if(f.t!=='rel'&&f.t!=='rels')continue;
@@ -909,6 +950,10 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')closePeek()});
 
 render();
 /* refresh the calendar silently when the page opens and the sign-in is still valid */
+/* load new Slack + email to-dos when the page opens, when you come back to the tab (max. every 30 min) and every 2 hours */
+checkInbox(false);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&Date.now()-new Date(DB.inboxChecked||0)>30*60e3)checkInbox(false)});
+setInterval(()=>checkInbox(false),2*3600e3);
 if(DB.settings?.gClientId&&gToken())fetchGoogleEvents(gToken()).catch(e=>{calMsg=e.message;if(view==='week')refreshMain()});
 </script>
 </body>
