@@ -143,6 +143,13 @@ tr.row{cursor:pointer}
 tr.row:hover td{background:var(--hover)}
 td.ttl{font-weight:500}
 .empty{color:var(--muted);padding:12px 8px}
+.sth{font-size:11.5px;letter-spacing:.04em;text-transform:uppercase;font-weight:600;opacity:.75;margin-top:8px}
+.stsel{border:1px solid rgba(0,0,0,.12);border-radius:5px;background:rgba(255,255,255,.7);padding:0 4px;font-size:12px;margin-left:4px}
+.restock{border:0;background:none;cursor:pointer;color:#15803d;font-size:12px;padding:0 4px}
+.restock:hover{text-decoration:underline}
+.flagadd{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.flagadd input{flex:1;min-width:180px;max-width:320px;border:1px dashed #c4b5fd;border-radius:999px;padding:3px 12px;background:rgba(255,255,255,.7);font-size:13px}
+.flagadd select{border:1px solid #d9ccf7;border-radius:999px;background:rgba(255,255,255,.7);padding:2px 8px;font-size:13px}
 ul.plain{margin:4px 0;padding-left:20px}
 ul.plain li{margin:2px 0}
 textarea.block{width:100%;min-height:90px;border:1px solid var(--line);border-radius:6px;padding:10px;background:var(--bg);resize:vertical}
@@ -390,7 +397,7 @@ function syncAutoTodos(){
     if(t){if(t.status!=='Done'){t.title=w.title;t.due=w.due;t.notes=w.notes}}
     else DB.todos.push({id:uid(),autoFor:id,status:'Open',priority:'High',source:'Manual',section:'',...w})}
 }
-function save(){try{syncAutoTodos();localStorage.setItem(STORE_KEY,JSON.stringify(DB))}catch(e){}}
+function save(){try{stockFromHeadsUps()}catch(e){}try{syncAutoTodos();localStorage.setItem(STORE_KEY,JSON.stringify(DB))}catch(e){}}
 save();
 
 /* ============ Helpers ============ */
@@ -597,8 +604,7 @@ function weekPage(){
 
   <h2>🧹 Housekeeping</h2>
   <div class="callout c-green"><span>🧫</span><div style="flex:1;min-width:0"><b>Cells in culture</b>${culture.length?`<div class="tblwrap"><table style="margin-top:6px"><thead><tr><th>Cell line</th><th>Status</th><th>Markers</th><th>Passage</th><th>Last split</th><th>Split ratio</th><th>Days since split</th></tr></thead><tbody>${culture.map(c=>`<tr class="row" data-open="cells:${c.id}"><td class="ttl">${esc(c.title)}</td><td>${tag(c.status)}</td><td>${esc(c.markers||'')}</td><td>${c.passage!==''&&c.passage!=null?'P'+esc(c.passage):''}</td><td>${nice(c.split)}</td><td><b>${esc(c.ratio||'')}</b></td><td>${c.split?Math.round((new Date(iso(new Date()))-parse(c.split))/864e5):''}</td></tr>`).join('')}</tbody></table></div>`:'<div class="hint">Nothing in culture. Add them under “Cell lines”.</div>'}</div></div>
-  ${short.size?`<div class="callout warn"><span>⚠️</span><div><b>Check these stocks before this week</b><ul class="plain">${[...short.values()].map(({r,ex})=>`<li><a href="#" data-open="reagents:${r.id}">${esc(r.title)}</a> is <b>${esc(r.status)}</b> · needed for ${esc(ex.join(', '))}</li>`).join('')}</ul></div></div>`
-     :`<div class="callout c-ok"><span>✅</span><div><b>Stocks</b><div class="hint">No reagent for this week's protocols is marked Low, Out or Make new.</div></div></div>`}
+  ${stockBox(short)}
   ${(noProto.length||noCtrl.length||noImg.length)?`<div class="callout c-pink"><span>📝</span><div><b>Still missing</b><ul class="plain">
      ${noProto.map(e=>`<li>No protocol linked: <a href="#" data-open="experiments:${e.id}">${esc(e.title||'Untitled')}</a></li>`).join('')}
      ${noCtrl.map(e=>`<li>No controls planned: <a href="#" data-open="experiments:${e.id}">${esc(e.title||'Untitled')}</a></li>`).join('')}
@@ -610,6 +616,57 @@ function weekPage(){
   <textarea class="block" id="wknotes" placeholder="Plans, ideas, things to order...">${esc(notes)}</textarea>
   <div style="margin-top:32px">${keepPanel()}</div>
   </div>`;
+}
+/* ============ Stocks box on the week page ============
+   A reagent is "flagged" when its Stock is Low, Out or Make new (the same field as in "Reagents & stocks").
+   flaggedAt (date) is only used to show the newest flags first; old data without it still works. */
+const SHORT=['Low','Out','Make new'];
+function stockBox(short){
+  const flagged=DB.reagents.filter(r=>SHORT.includes(r.status)&&!short.has(r.id))
+    .sort((a,b)=>(b.flaggedAt||'').localeCompare(a.flaggedAt||'')||(a.title||'').localeCompare(b.title||''));
+  const ctl=r=>` <select class="stsel" data-stset="${r.id}" aria-label="Stock">${SHORT.map(o=>`<option ${r.status===o?'selected':''}>${o}</option>`).join('')}</select><button class="restock" data-restock="${r.id}" title="Back in stock (sets Stock to OK)">✓ Restocked</button>`;
+  const item=(r,extra)=>`<li><a href="#" data-open="reagents:${r.id}">${esc(r.title||'Untitled')}</a>${ctl(r)}${extra||''}${r.flaggedAt?` <span class="hint">· flagged ${nice(r.flaggedAt)}${r.flagFrom?' by '+esc(r.flagFrom):''}</span>`:''}</li>`;
+  const any=short.size||flagged.length, msg=flagMsg;flagMsg='';
+  return `<div class="callout ${any?'warn':'c-ok'}"><span>${any?'⚠️':'✅'}</span><div style="flex:1;min-width:0"><b>Stocks</b>
+    ${short.size?`<div class="sth">Needed this week</div><ul class="plain">${[...short.values()].map(({r,ex})=>item(r,` <span class="hint">· for ${esc(ex.join(', '))}</span>`)).join('')}</ul>`
+      :`<div class="hint">No reagent for this week's protocols is marked Low, Out or Make new.</div>`}
+    ${flagged.length?`<div class="sth">Also running low</div><ul class="plain">${flagged.map(r=>item(r)).join('')}</ul>`:''}
+    <div class="flagadd"><input id="flagname" list="flaglist" placeholder="+ Flag a reagent (type to search)" autocomplete="off">
+      <select id="flagst" aria-label="Stock">${SHORT.map(o=>`<option>${o}</option>`).join('')}</select><button class="btn" id="flaggo">Flag</button></div>
+    <datalist id="flaglist">${DB.reagents.slice().sort((a,b)=>(a.title||'').localeCompare(b.title||'')).map(r=>`<option value="${esc(r.title||'')}">${esc([r.type,r.status].filter(Boolean).join(' · '))}</option>`).join('')}</datalist>
+    <div class="hint" id="flagmsg">${esc(msg)}</div></div></div>`}
+/* heads-ups ("Things to keep in mind", also the ones imported from Slack/email) that say a reagent is running out
+   flag that reagent automatically. Each heads-up is only used once (t.stockFlag), so "Restocked" is not undone later. */
+const STOCK_OUT=/\b(out of stock|used up|empty|all gone|none left|nothing left|ran out|run out|aufgebraucht|leer)\b|last\b.{0,30}\b(aliquot|vial|bottle|tube|stock)s?\b.{0,15}\bused/i,
+  STOCK_MAKE=/\bnew (aliquots?|stocks?)\b.{0,20}\b(needed|required)|\b(make|prepare|thaw) (a )?new (aliquots?|stocks?)|\bmake new\b|\baliquots? needed/i,
+  STOCK_LOW=/\b(running (out|low)|almost (out|empty|gone)|low on|getting low|is low|are low|only \w+ left|last (aliquot|vial|bottle|tube)|reorder|order more|nachbestellen|fast leer)\b/i;
+function stockFromHeadsUps(){
+  if(!DB.todos||!DB.reagents)return;
+  DB.todos.forEach(t=>{if(t.kind!=='Watch out'||t.status==='Done'||t.stockFlag)return;
+    const txt=(t.title||'')+' '+(t.notes||'');
+    const st=STOCK_MAKE.test(txt)?'Make new':STOCK_OUT.test(txt)?'Out':STOCK_LOW.test(txt)?'Low':'';if(!st)return;
+    /* which reagent? the longest name from your list that appears in the heading, else in the notes, else the words before ":" */
+    const named=src=>DB.reagents.filter(r=>{const n=(r.title||'').trim();return n.length>=3&&new RegExp('(^|[^\\w])'+n.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'($|[^\\w])','i').test(src)})
+      .sort((a,b)=>b.title.length-a.title.length)[0];
+    let r=named(t.title||'')||named(t.notes||'');
+    if(!r){const m=(t.title||'').match(/^\s*([^:]{2,40}):/)||(t.title||'').match(/\b(?:low on|out of|reorder|order more)\s+([A-Za-z0-9][\w\-]{2,30})/i);if(!m||/^(stock|the|our|it)$/i.test(m[1]))return;const lead=m[1].trim(), l=lead.toLowerCase();
+      /* "Geltrex:" also finds "Geltrex RGF basement membrane matrix" */
+      r=DB.reagents.filter(x=>{const n=(x.title||'').toLowerCase();return n===l||n.startsWith(l+' ')}).sort((a,b)=>a.title.length-b.title.length)[0];
+      if(!r){r={id:uid(),title:lead,status:'OK',notes:'Added automatically from a heads-up.'};DB.reagents.push(r)}}
+    if(!SHORT.includes(r.status)||st==='Out'||(st==='Make new'&&r.status==='Low'))r.status=st;
+    r.flaggedAt=iso(new Date());r.flagFrom=[t.from,t.source].filter(Boolean)[0]||'heads-up';t.stockFlag=r.id})}
+let flagMsg='';
+function bindStocks(m){
+  m.querySelectorAll('[data-stset]').forEach(el=>el.onchange=()=>{const r=byId('reagents',el.dataset.stset);if(!r)return;r.status=el.value;r.flaggedAt=iso(new Date());delete r.flagFrom;save();refreshMain()});
+  m.querySelectorAll('[data-restock]').forEach(el=>el.onclick=()=>{const r=byId('reagents',el.dataset.restock);if(!r)return;r.status='OK';delete r.flaggedAt;delete r.flagFrom;flagMsg=`${r.title} is back to OK.`;save();refreshMain()});
+  const inp=$('#flagname'), go=$('#flaggo');if(!inp||!go)return;
+  const flag=()=>{const v=inp.value.trim();if(!v){inp.focus();return}
+    let r=DB.reagents.find(x=>(x.title||'').trim().toLowerCase()===v.toLowerCase()), isNew=!r;
+    if(isNew){r={id:uid(),title:v,status:'OK'};DB.reagents.push(r)}
+    r.status=$('#flagst').value;r.flaggedAt=iso(new Date());delete r.flagFrom;
+    flagMsg=isNew?`“${v}” was not in your list, so it was added to Reagents & stocks as ${r.status}.`:`${r.title} flagged as ${r.status}.`;
+    save();refreshMain();const n=$('#flagname');if(n)n.focus()};
+  go.onclick=flag;inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();flag()}};
 }
 /* ============ Calendar events (from Google Calendar: .ics export or an import file) ============ */
 function evRange(ev){return ev.allDay?[parse(ev.start),parse(ev.end||iso(addDays(parse(ev.start),1)))]:[new Date(ev.start),new Date(ev.end||ev.start)]}
@@ -895,6 +952,7 @@ function bindMain(){
   m.querySelectorAll('[data-open]').forEach(el=>el.onclick=e=>{e.preventDefault();const [c,id]=el.dataset.open.split(':');openPeek(c,id)});
   m.querySelectorAll('[data-new]').forEach(el=>el.onclick=()=>{const c=el.dataset.new, s=SCHEMA[c];newRow(c,s.tabsBy&&tabSel[c]?{[s.tabsBy]:tabSel[c]}:{})});
   m.querySelectorAll('[data-tab]').forEach(el=>el.onclick=()=>{const i=el.dataset.tab.indexOf(':');tabSel[el.dataset.tab.slice(0,i)]=el.dataset.tab.slice(i+1);refreshMain()});
+  bindStocks(m);
   m.querySelectorAll('[data-todo]').forEach(el=>el.onchange=()=>{const t=byId('todos',el.dataset.todo);if(!t)return;t.status=el.checked?'Done':'Open';save();refreshMain()});
   const pf=$('#paperfile');if(pf)pf.onchange=async()=>{const f=pf.files[0];if(!f)return;await fileStore('readwrite',st=>st.put({id:uid(),name:f.name,added:new Date().toISOString(),blob:f}));pf.value='';listFiles()};
   const pn=$('#papernew');if(pn)pn.onkeydown=e=>{if(e.key!=='Enter'||!pn.value.trim())return;const sec=$('#papersec').value.trim();
@@ -949,6 +1007,7 @@ $('#importfile').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)
   }catch(err){console.error(err);importMsg(`Something went wrong while importing <b>${esc(f.name)}</b>: ${esc(err.message)}. Please send me a screenshot of this message.`)}})};
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closePeek()});
 
+try{stockFromHeadsUps()}catch(e){}
 render();
 /* refresh the calendar silently when the page opens and the sign-in is still valid */
 /* load new Slack + email to-dos when the page opens, when you come back to the tab (max. every 30 min) and every 2 hours */
