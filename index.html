@@ -707,7 +707,8 @@ async function fetchInbox(manual){
   const tok=inboxToken();if(!tok)return;
   const r=await fetch(`https://api.github.com/repos/${inboxRepo()}/contents/inbox.json`,{cache:'no-store',headers:{Authorization:'Bearer '+tok,Accept:'application/vnd.github.raw+json'}});
   if(r.status===401)throw new Error('The GitHub key is not valid any more (expired?). Make a new one and paste it under "Change key".');
-  if(r.status===404)throw new Error('Inbox not found. Check that the key may read '+inboxRepo()+'.');
+  if(r.status===404){const rr=await fetch(`https://api.github.com/repos/${inboxRepo()}`,{cache:'no-store',headers:{Authorization:'Bearer '+tok}});
+    throw new Error(rr.ok?'The key works, but inbox.json is not in '+inboxRepo()+' yet.':'The key cannot see '+inboxRepo()+'. On GitHub, edit the key: Repository access must include this repo, and Contents must be Read-only.')}
   if(!r.ok)throw new Error('GitHub answered '+r.status);
   const d=JSON.parse((await r.text()).replace(/^﻿/,''));
   const seen=new Set(DB.inboxSeen||=[]), have=new Set(DB.todos.map(t=>t.id)), titles=new Set(DB.todos.map(t=>(t.title||'').trim().toLowerCase()));
