@@ -892,7 +892,19 @@ function mergeImport(d){
   save();closePeek();render();
   $('#main').insertAdjacentHTML('afterbegin',`<div class="page" style="padding-bottom:0"><div class="callout"><span>✅</span><div>Imported ${added} new entries${updated?` and updated ${updated} existing ones`:''}.</div></div></div>`);
 }
-$('#importfile').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)return;f.text().then(t=>{try{if(/^\uFEFF?BEGIN:VCALENDAR/.test(t)){importEvents(parseICS(t),'ics');return}const d=JSON.parse(t.replace(/^\uFEFF/,''));if(Array.isArray(d.events)){importEvents(d.events,d.eventsSource||'google',d.eventsRange);if(!Object.keys(SCHEMA).some(k=>Array.isArray(d[k])))return}const known=Object.keys(SCHEMA).some(k=>Array.isArray(d[k]));if(!known)throw 0;if(d.wellplannedImport||!d.experiments){mergeImport(d);return}DB=d;for(const k of Object.keys(SCHEMA))DB[k]||=[];DB.weeks||={};save();closePeek();render()}catch(err){$('#main').insertAdjacentHTML('afterbegin','<div class="page" style="padding-bottom:0"><div class="callout warn">That file is not a WellPlanned backup or import file. If it should be, reload the page with Ctrl+F5 and try again.</div></div>')}})};
+/* import: say clearly what went wrong (not JSON / unknown parts / an error while merging) */
+function importMsg(html){$('#main').insertAdjacentHTML('afterbegin',`<div class="page" style="padding-bottom:0"><div class="callout warn"><span>⚠️</span><div>${html}</div></div></div>`)}
+$('#importfile').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)return;f.text().then(t=>{
+  if(/^﻿?BEGIN:VCALENDAR/.test(t)){importEvents(parseICS(t),'ics');return}
+  let d;try{d=JSON.parse(t.replace(/^﻿/,''))}catch(err){importMsg(`<b>${esc(f.name)}</b> could not be read: it is not a JSON or calendar (.ics) file. <span class="hint">(${esc(err.message)})</span>`);return}
+  try{
+    if(Array.isArray(d.events)){importEvents(d.events,d.eventsSource||'google',d.eventsRange);if(!Object.keys(SCHEMA).some(k=>Array.isArray(d[k])))return}
+    const known=Object.keys(SCHEMA).some(k=>Array.isArray(d[k]));
+    if(!known){const parts=Object.keys(d).filter(k=>Array.isArray(d[k]));
+      importMsg(`<b>${esc(f.name)}</b> has nothing this version of WellPlanned knows${parts.length?` (it contains: ${esc(parts.join(', '))})`:''}. If the file is new, the page is probably an older copy: reload with <b>Ctrl+F5</b> (Mac: Cmd+Shift+R) and import again.`);return}
+    if(d.wellplannedImport||!d.experiments){mergeImport(d);return}
+    DB=d;for(const k of Object.keys(SCHEMA))DB[k]||=[];DB.weeks||={};DB.events||=[];save();closePeek();render()
+  }catch(err){console.error(err);importMsg(`Something went wrong while importing <b>${esc(f.name)}</b>: ${esc(err.message)}. Please send me a screenshot of this message.`)}})};
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closePeek()});
 
 render();
