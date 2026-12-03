@@ -269,6 +269,7 @@ const SCHEMA = {
     {k:'category',t:'select',l:'Category',o:['Cell culture','Microfabrication','Microfluidics','Differentiation','Staining','Live imaging','Treatment','Flow cytometry','Molecular biology','Transfection','Fixation','Other']},
     {k:'duration',t:'text',l:'Duration'},
     {k:'reagents',t:'rels',l:'Reagents needed',c:'reagents'},
+    {k:'linked',t:'rels',l:'Linked protocols',c:'protocols'},
     {k:'controls',t:'long',l:'Standard controls'},
     {k:'steps',t:'long',l:'Steps',ph:'1. ...\n2. ...',tall:true}]},
   todos:{label:'To-dos',icon:'✅',one:'to-do',tabsBy:'status',cols:['title','kind','status','priority','due','source','from'],fields:[
@@ -875,7 +876,7 @@ function openPeek(c,id){
     else if(f.t==='scope'){const names=DB.microscopes.map(m=>m.title||'').filter(Boolean);if(r[f.k]&&!names.includes(r[f.k]))names.push(r[f.k]);
       input=`<select data-f="${f.k}"><option value="">—</option>${names.map(n=>{const m=scopeByName(n);return `<option value="${esc(n)}" ${r[f.k]===n?'selected':''}>${esc(n)}${m&&m.type?' · '+esc(m.type):''}${m&&m.status==='Out of service'?' (out of service)':''}</option>`}).join('')}<option value="__new">+ Add a microscope…</option></select>`}
     else if(f.t==='rels'){const cur=r[f.k]||[];
-      input=`<div class="chips">${cur.map(id=>{const o=byId(f.c,id);return o?`<span class="chip">${esc(o.title||'Untitled')}<button data-unlink="${f.k}:${id}" title="Remove">×</button></span>`:''}).join('')}
+      input=`<div class="chips">${cur.map(id=>{const o=byId(f.c,id);return o?`<span class="chip"><a href="#" data-peek="${f.c}:${id}" title="Open" style="color:inherit;text-decoration:none">${esc(o.title||'Untitled')}</a><button data-unlink="${f.k}:${id}" title="Remove">×</button></span>`:''}).join('')}
         <select data-link="${f.k}" style="width:auto"><option value="">+ add</option>${DB[f.c].filter(o=>!cur.includes(o.id)).map(o=>`<option value="${o.id}">${esc(o.title||'Untitled')}</option>`).join('')}</select></div>`}
     else input=`<input data-f="${f.k}" type="${f.t==='date'?'date':f.t==='number'?'number':'text'}" value="${esc(r[f.k])}" placeholder="${esc(f.ph||'Empty')}">`;
     return `<div class="prop"><label>${esc(f.l)}</label>${input}</div>`}).join('');
