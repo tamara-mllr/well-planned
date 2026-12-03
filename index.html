@@ -691,7 +691,9 @@ function bindStocks(m){
 }
 /* ============ Calendar events (from Google Calendar: .ics export or an import file) ============ */
 function evRange(ev){return ev.allDay?[parse(ev.start),parse(ev.end||iso(addDays(parse(ev.start),1)))]:[new Date(ev.start),new Date(ev.end||ev.start)]}
-function eventsOn(ds){const a=parse(ds),b=addDays(a,1);return DB.events.filter(ev=>{const [s,e]=evRange(ev);return s<b&&(e>a||+s===+e&&s>=a)}).sort((x,y)=>evRange(x)[0]-evRange(y)[0])}
+/* the same event can come from the live connection and from the inbox: show it once (live wins) */
+function eventsOn(ds){const a=parse(ds),b=addDays(a,1),live=new Set(DB.events.filter(ev=>ev.from==='live').map(ev=>ev.uid));
+  return DB.events.filter(ev=>!(ev.from!=='live'&&ev.uid&&live.has(ev.uid))).filter(ev=>{const [s,e]=evRange(ev);return s<b&&(e>a||+s===+e&&s>=a)}).sort((x,y)=>evRange(x)[0]-evRange(y)[0])}
 function hm(d){return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')}
 function evTime(ev,ds){if(ev.allDay)return 'all day';const [s,e]=evRange(ev),a=parse(ds),b=addDays(a,1);
   if(s<a&&e>b)return 'all day';if(s<a)return 'until '+hm(e);if(e>b)return 'from '+hm(s);return hm(s)}
@@ -739,7 +741,8 @@ function gToken(){try{const t=JSON.parse(localStorage.getItem('wp.gtoken')||'nul
 function calBar(){
   const id=DB.settings?.gClientId, upd=DB.eventsUpdated?new Date(DB.eventsUpdated).toLocaleString(undefined,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'';
   const setup=`<details class="calsetup"><summary>${id?'Change Client ID':'Set up a live connection'}</summary><div class="tpadd" style="margin-top:6px;max-width:640px"><input id="gclient" placeholder="Paste your Google OAuth Client ID (…apps.googleusercontent.com)" value="${esc(id||'')}"><button class="btn" id="gsave">Save</button></div></details>`;
-  return `<div class="calbar">📅 <span>Blue items are from your Google Calendar${upd?` · updated ${upd}`:''}.</span>
+  const auto=!id&&DB.events.some(ev=>ev.from==='inbox');
+  return `<div class="calbar">📅 <span>Blue items are from your Google Calendar${auto?', loaded automatically with the inbox':''}${upd?` · updated ${upd}`:''}.</span>
     ${id?`<button class="btn" id="gsync">${gToken()?'🔄 Refresh':'Connect Google Calendar'}</button>`:''}${calMsg?`<span class="hint">${esc(calMsg)}</span>`:''}${setup}</div>`;
 }
 function loadGsi(){return new Promise((res,rej)=>{if(window.google?.accounts?.oauth2)return res();const sc=document.createElement('script');sc.src='https://accounts.google.com/gsi/client';sc.onload=res;sc.onerror=()=>rej(new Error('Google sign-in could not load'));document.head.appendChild(sc)})}
@@ -765,7 +768,7 @@ async function connectGoogle(){
     gTokenClient.requestAccessToken({prompt:''});
   }catch(e){calMsg=e.message;refreshMain()}
 }
-/* ============ Daily to-do inbox (Slack + email), loaded automatically ============
+/* ============ Daily to-do inbox (Slack + email to-dos, Google Calendar events), loaded automatically ============
    A daily task writes inbox.json to a PRIVATE GitHub repo. The page reads it with a read-only
    key (fine-grained token) that is kept only in this browser (not in backups, not on GitHub).
    Each to-do id is taken once: if you delete an item, it does not come back. */
@@ -778,7 +781,7 @@ function inboxBar(){
   const setup=`<details class="calsetup"><summary>${tok?'Change key':'Set up automatic loading'}</summary><div style="margin-top:6px;max-width:640px">
     <div class="hint" style="margin-bottom:6px">Paste the read-only GitHub key for <b>${esc(inboxRepo())}</b>. It stays in this browser only.</div>
     <div class="tpadd"><input id="inboxtok" type="password" placeholder="github_pat_…" autocomplete="off"><button class="btn" id="inboxsave">Save</button>${tok?'<button class="btn" id="inboxdel">Remove key</button>':''}</div></div></details>`;
-  return `<div class="inbox">📥 <span>${tok?`Slack + email to-dos load automatically${upd?` · checked ${upd}`:''}.`:'Slack + email to-dos: not loading automatically yet.'}</span>
+  return `<div class="inbox">📥 <span>${tok?`Slack + email to-dos and calendar events load automatically${upd?` · checked ${upd}`:''}.`:'Slack + email to-dos: not loading automatically yet.'}</span>
     ${tok?'<button class="btn" id="inboxsync">🔄 Check now</button>':''}${inboxMsg?`<span class="hint">${esc(inboxMsg)}</span>`:''}${setup}</div>`;
 }
 async function fetchInbox(manual){
@@ -794,9 +797,13 @@ async function fetchInbox(manual){
   for(const t of d.todos||[]){if(!t||!t.id||seen.has(t.id))continue;seen.add(t.id);DB.inboxSeen.push(t.id);
     if(have.has(t.id)||titles.has((t.title||'').trim().toLowerCase()))continue;
     DB.todos.push({...t,status:t.status||'Open'});added++}
+  /* calendar events: inbox.json holds a full copy of the calendar for its date range, so it replaces the
+     earlier inbox copy (deleted or moved events update too). Old hand-imported Google files are dropped. */
+  if(Array.isArray(d.events)){DB.events=DB.events.filter(ev=>ev.from!=='inbox'&&ev.from!=='google');
+    DB.events.push(...d.events.filter(ev=>ev&&ev.start).map(ev=>({...ev,from:'inbox'})));DB.eventsUpdated=d.eventsUpdated||new Date().toISOString()}
   DB.inboxChecked=new Date().toISOString();
   inboxMsg=added?`${added} new item${added>1?'s':''} added`:(manual?'Nothing new':'');
-  save();if(view==='week'||view==='todos'||added)refreshMain();
+  save();if(view==='week'||view==='todos'||added||d.events)refreshMain();
 }
 function checkInbox(manual){if(!inboxToken())return;fetchInbox(manual).catch(e=>{inboxMsg=e.message;if(view==='week')refreshMain()})}
 /* to-do panel next to the week: overdue, each day of the week, then no date */
