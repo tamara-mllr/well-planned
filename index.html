@@ -262,7 +262,7 @@ const SCHEMA = {
     {k:'date',t:'date',l:'Date'},
     {k:'status',t:'select',l:'Status',o:['Planned','Running','Done','Done with deviations','Cancelled']},
     {k:'protocol',t:'rel',l:'Protocol',c:'protocols'},
-    {k:'plan',t:'select',l:'After droplets',o:['Stop after CHIR','Cardiac differentiation'],only:'droplet'},
+    {k:'plan',t:'select',l:'Afterwards',o:['Stop after CHIR','Cardiac differentiation'],only:'droplet'},
     {k:'cells',t:'rels',l:'Cells',c:'cells'},
     {k:'microscope',t:'scope',l:'Microscope'},
     {k:'imaging',t:'long',l:'Imaging notes',ph:'Anything else: laser power, exposure, gain, where the images are saved...'},
@@ -384,11 +384,13 @@ for(const k of Object.keys(SCHEMA)) DB[k] ||= [];
 DB.weeks ||= {};
 DB.events ||= [];
 /* Automatic to-dos: the day after each split or droplet generation, change the medium to remove Y-27632 / CloneR2 */
-function isDropletRun(e){const p=byId('protocols',e.protocol);return !!p&&(p.category==='Microfluidics'||/droplet generation/i.test(p.title||''))}
+function isDropletRun(e){const p=byId('protocols',e.protocol);return !!p&&(p.category==='Microfluidics'||/droplet generation|bulk collagen/i.test(p.title||''))}
+/* bulk collagen I sheets (the control for droplets) get the same schedule, with their own volumes */
+function isBulkRun(e){const p=byId('protocols',e.protocol);return !!p&&/bulk collagen/i.test(p.title||'')}
 /* Medium schedule of a droplet run (droplet day = day -4, epiblastoids at day 0). Values from the cardiac differentiation protocol. */
 const RPMI_MINUS=['RPMI 1640 + GlutaMAX','B-27 supplement minus insulin'], RPMI_PLUS=['RPMI 1640 + GlutaMAX','B-27 supplement (with insulin)'];
 function dropletPlan(e){
-  const steps=[{k:'',off:1,day:'Day -3',what:'Remove CloneR2',med:'3.5 mL StemScale per well (no CloneR2)',rg:['StemScale PSC suspension medium']},
+  const steps=[{k:'',off:1,day:'Day -3',what:'Remove CloneR2',med:isBulkRun(e)?'1 mL StemScale per well of the ibidi 2 well (no CloneR2)':'3.5 mL StemScale per well (no CloneR2)',rg:['StemScale PSC suspension medium']},
     {k:'chir',off:4,day:'Day 0',what:'CHIR',med:'RPMI-ins + 3 µM CHIR99021 (12 mM stock, 1:4000)',rg:[...RPMI_MINUS,'CHIR99021']}];
   if(e.plan==='Stop after CHIR')steps.push({k:'end',off:6,day:'Day 2',what:'End of CHIR: fix or harvest',med:'No medium change planned. Stop here (fix / image / harvest).',rg:[]});
   if(e.plan==='Cardiac differentiation'){
@@ -965,8 +967,8 @@ function openPeek(c,id){
       ${rs.length?`<div>Reagents: ${rs.map(x=>`${esc(x.title)} ${tag(x.status)}`).join(' ')}</div>`:''}
       ${p.controls?`<div class="hint" style="white-space:pre-wrap">Standard controls: ${esc(p.controls)}</div>`:''}</div></div>`}
     if(isDropletRun(r)){
-      const ask=!r.plan?`<div class="askplan"><b>What happens after the droplets?</b><div style="margin-top:6px"><button class="btn" data-plan="Stop after CHIR">Stop after CHIR</button> <button class="btn" data-plan="Cardiac differentiation">Continue to cardiac</button></div></div>`:'';
-      if(!r.date)extra+=`<div class="callout"><span>💧</span><div>${ask}<div class="hint">Set the date of the droplet generation to get the medium-change schedule.</div></div></div>`;
+      const ask=!r.plan?`<div class="askplan"><b>What happens after the ${isBulkRun(r)?'bulk collagen sheet':'droplets'}?</b><div style="margin-top:6px"><button class="btn" data-plan="Stop after CHIR">Stop after CHIR</button> <button class="btn" data-plan="Cardiac differentiation">Continue to cardiac</button></div></div>`:'';
+      if(!r.date)extra+=`<div class="callout"><span>💧</span><div>${ask}<div class="hint">Set the date of the ${isBulkRun(r)?'bulk collagen seeding':'droplet generation'} to get the medium-change schedule (the CloneR2 removal the next day is added as a to-do).</div></div></div>`;
       else{const pl=dropletPlan(r), names=[...new Set(pl.flatMap(x=>x.rg))];
         extra+=`<div class="callout"><span>💧</span><div style="flex:1">${ask}<b>Medium changes${r.plan?' · '+esc(r.plan):''}</b>
         <table class="mini"><tr><th>Date</th><th>Day</th><th>Medium</th></tr>${pl.map(x=>`<tr><td>${nice(x.date)}</td><td>${x.day}</td><td>${esc(x.med)}</td></tr>`).join('')}</table>
