@@ -196,8 +196,30 @@ textarea.block{width:100%;min-height:90px;border:1px solid var(--line);border-ra
 .sbtn .ghost{padding:1px 6px}
 .sec{display:flex;gap:8px;align-items:center;margin:18px 0 4px}
 .sec input{flex:1;font-weight:700;font-size:15px;color:#4c1d95;border:0;border-bottom:2px solid var(--accentsoft);background:none;padding:4px 2px;outline:none}
+.sbsearch{position:relative;margin:0 2px 8px}
+.sbsearch input{width:100%;border:1px solid #d9ccf7;border-radius:8px;padding:5px 10px 5px 30px;background:#fff}
+.sbsearch input:focus{outline:2px solid var(--accent2);outline-offset:-1px}
+.sbsearch span{position:absolute;left:9px;top:50%;transform:translateY(-50%);font-size:13px;opacity:.6;pointer-events:none}
+.sres{display:flex;flex-direction:column;gap:6px}
+.hit{display:flex;gap:10px;align-items:center;background:#fff;border-radius:10px;padding:8px 12px;box-shadow:var(--shadow);cursor:pointer}
+.hit:hover{background:var(--hover)}
+.hit .hs{font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
+mark{background:#fde68a;color:inherit;border-radius:3px;padding:0 1px}
+.bigq{position:relative;margin:4px 0 14px;max-width:720px}
+.bigq input{width:100%;font-size:17px;border:2px solid #d9ccf7;border-radius:12px;padding:11px 14px 11px 42px;background:#fff;box-shadow:var(--shadow)}
+.bigq input:focus{outline:none;border-color:var(--accent2)}
+.bigq span{position:absolute;left:14px;top:50%;transform:translateY(-50%);font-size:17px;opacity:.6;pointer-events:none}
+.hico{width:44px;height:44px;flex:none;display:grid;place-items:center;font-size:20px;background:var(--hover);border-radius:8px}
+.smatch{flex:none;font-size:12px;font-weight:600;color:#6d28d9;background:#f1eafe;border-radius:999px;padding:2px 8px}
+.slook .chip,.sexamples .chip{display:inline-flex;padding:2px 10px}
+.smiss{color:#b0a6c2;font-style:italic}
+.schip{cursor:pointer;border:0;margin:0 6px 6px 0;font-size:13.5px}
+.schip:hover{filter:brightness(.95)}
+.thumb{width:44px;height:44px;object-fit:cover;border-radius:6px;display:block;background:#111;flex:none}
+.thumbbig{max-width:100%;max-height:280px;border-radius:10px;display:block;background:#111;margin:4px 0 6px}
 @media (max-width:760px){
   body{flex-direction:column}
+  .sbsearch{min-width:170px;margin:0}
   #sb{width:100%;height:auto;position:static;flex-direction:row;overflow-x:auto;padding:8px 16px;border-right:0;border-bottom:1px solid var(--line)}
   #sb .ws,.sbsec{display:none}
   .nav{width:auto;white-space:nowrap}
@@ -230,7 +252,8 @@ const COLORS = {Planned:'blue',Running:'yellow',Done:'green',Cancelled:'gray','D
   'Primary antibody':'blue','Secondary antibody':'purple','Dye / stain':'pink','Chemical / buffer':'gray','Medium / supplement':'green','Drug / treatment':'red','Plasmid / virus':'orange',Kit:'brown',Consumable:'yellow',
   Open:'blue','In progress':'yellow',Waiting:'purple',High:'red',Medium:'orange','Low prio':'gray','Watch out':'orange','To-do':'gray',Email:'blue',Slack:'purple',Manual:'gray',Paper:'green',Latest:'blue',
   Birthday:'pink','Talk / seminar':'orange',Meeting:'blue','Lab event':'green',Holiday:'yellow',Other:'gray',
-  Confocal:'purple','Spinning disk':'blue',Widefield:'green',TIRF:'orange','Light sheet':'pink',Working:'green',Limited:'yellow','Out of service':'red',Yes:'green',No:'gray'};
+  Confocal:'purple','Spinning disk':'blue',Widefield:'green',TIRF:'orange','Light sheet':'pink',Working:'green',Limited:'yellow','Out of service':'red',Yes:'green',No:'gray',
+  Fixed:'blue',Stained:'pink',Imaged:'purple',Analysed:'green','Used up':'gray','Frozen stock':'purple','Lysate / RNA':'brown'};
 
 /* Each "database" and its properties. t = type: text, date, number, select, long, rel (one link), rels (many links) */
 const SCHEMA = {
@@ -246,6 +269,24 @@ const SCHEMA = {
     {k:'controls',t:'long',l:'Controls',ph:'e.g. untreated, secondary-only, single stains for bleed-through...'},
     {k:'deviations',t:'long',l:'Deviations from protocol',ph:'What did you do differently? Why?'},
     {k:'results',t:'long',l:'Results and notes',ph:'Where are the images saved? Segmentation / quantification notes...'}]},
+  samples:{label:'Samples',icon:'🧊',one:'sample',tabsBy:'type',cols:['title','thumb','status','cell','condition','fixdate','stains','location'],fields:[
+    {k:'title',t:'text',l:'Sample ID'},
+    {k:'type',t:'select',l:'Type',o:['Fixed','Frozen stock','Lysate / RNA','Other']},
+    {k:'status',t:'select',l:'Status',o:['Fixed','Stained','Imaged','Analysed','Used up','Discarded']},
+    {k:'experiment',t:'rel',l:'Experiment',c:'experiments'},
+    {k:'cell',t:'rel',l:'Cell line',c:'cells'},
+    {k:'condition',t:'text',l:'Condition',ph:'e.g. CHIR 6 µM, untreated control'},
+    {k:'timepoint',t:'text',l:'Day / time point',ph:'e.g. day 2'},
+    {k:'fixdate',t:'date',l:'Fixed on'},
+    {k:'fixative',t:'text',l:'Fixation',ph:'e.g. 4% PFA, 30 min RT'},
+    {k:'stains',t:'rels',l:'Antibodies / stains',c:'reagents'},
+    {k:'format',t:'text',l:'Format',ph:'e.g. droplets in 8-well ibidi, coverslip'},
+    {k:'location',t:'text',l:'Storage location',ph:'e.g. 4 °C fridge 2, box B, slot 3'},
+    {k:'imaged',t:'date',l:'Imaged on'},
+    {k:'microscope',t:'text',l:'Microscope'},
+    {k:'images',t:'text',l:'Image folder / link',ph:'e.g. \\\\server\\data\\2026-11 or a cloud link'},
+    {k:'thumb',t:'thumb',l:'Preview'},
+    {k:'notes',t:'long',l:'Imaging and analysis notes',ph:'Channels, settings, segmentation / quantification results...'}]},
   cells:{label:'Cell lines',icon:'🧫',one:'cell line',cols:['title','status','markers','passage','split','ratio','vessel'],fields:[
     {k:'title',t:'text',l:'Cell line'},
     {k:'status',t:'select',l:'Status',o:['Growing','Ready','Frozen','Discarded']},
@@ -568,6 +609,8 @@ let view='week', weekOffset=0, peekRef=null, tabSel={};
 function sidebar(){
   const item=(v,ic,l)=>`<button class="nav ${view===v?'on':''}" data-v="${v}"><span class="ic">${ic}</span>${l}</button>`;
   $('#sb').innerHTML=`<div class="ws"><span class="logo">W</span>WellPlanned</div>
+    <div class="sbsearch"><span>🔍</span><input id="search" type="search" placeholder="Search everything" aria-label="Search everything" value="${esc(q)}"></div>
+    ${item('search','🔎','Find in lab book')}
     ${item('week','📅','This week')}
     ${item('paper','📝','Paper')}
     <div class="sbsec">Databases</div>
@@ -579,10 +622,11 @@ function sidebar(){
       <button class="nav" id="exp"><span class="ic">⬇</span>Export backup</button>
       <button class="nav" id="imp"><span class="ic">⬆</span>Import backup</button>
     </div>`;
-  document.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{view=b.dataset.v;render()});
+  document.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{view=b.dataset.v;q='';render()});
+  $('#search').oninput=e=>runSearch(e.target.value);
   $('#exp').onclick=exportData; $('#imp').onclick=()=>$('#importfile').click();
 }
-function pageHtml(){return view==='week'?weekPage():view==='paper'?paperPage():tablePage(view)}
+function pageHtml(){return view==='search'?searchPage():view==='week'?weekPage():view==='paper'?paperPage():tablePage(view)}
 function render(){sidebar(); $('#main').innerHTML = pageHtml(); bindMain(); if(view==='paper')listFiles()}
 
 /* ============ Week page ============ */
@@ -873,6 +917,7 @@ function cell(f,r){
   if(f.t==='date')return esc(nice(v));
   if(f.t==='rel')return link(f.c,v);
   if(f.t==='long')return esc(lines(v).join(' · '));
+  if(f.t==='thumb')return v?`<img class="thumb" src="${esc(v)}" alt="">`:'';
   if(f.t==='rels'){const a=v||[];return a.slice(0,3).map(id=>link(f.c,id)).join('')+(a.length>3?`<span class="hint">+${a.length-3} more</span>`:'')}
   return esc(v);
 }
@@ -880,6 +925,7 @@ function tablePage(c){
   const s=SCHEMA[c], cols=s.cols?s.cols.map(k=>s.fields.find(f=>f.k===k)):s.fields.filter(f=>f.t!=='long').slice(0,6);
   let rows=[...DB[c]], tabs='';
   if(c==='experiments'||c==='splits')rows.sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+  else if(c==='samples')rows.sort((a,b)=>(b.fixdate||'').localeCompare(a.fixdate||'')||(a.title||'').localeCompare(b.title||''));
   else rows.sort((a,b)=>(a.title||'').localeCompare(b.title||''));
   if(s.tabsBy){const f=s.fields.find(f=>f.k===s.tabsBy), cur=tabSel[c]||'';
     const count=o=>DB[c].filter(r=>(r[s.tabsBy]||'')===o).length;
@@ -905,7 +951,10 @@ function openPeek(c,id){
     else if(f.t==='rels'){const cur=r[f.k]||[];
       input=`<div class="chips">${cur.map(id=>{const o=byId(f.c,id);return o?`<span class="chip"><a href="#" data-peek="${f.c}:${id}" title="Open" style="color:inherit;text-decoration:none">${esc(o.title||'Untitled')}</a><button data-unlink="${f.k}:${id}" title="Remove">×</button></span>`:''}).join('')}
         <select data-link="${f.k}" style="width:auto"><option value="">+ add</option>${DB[f.c].filter(o=>!cur.includes(o.id)).map(o=>`<option value="${o.id}">${esc(o.title||'Untitled')}</option>`).join('')}</select></div>`}
-    else input=`<input data-f="${f.k}" type="${f.t==='date'?'date':f.t==='number'?'number':'text'}" value="${esc(r[f.k])}" placeholder="${esc(f.ph||'Empty')}">`;
+    else if(f.t==='thumb')input=`<div>${r.thumb?`<img class="thumbbig" src="${esc(r.thumb)}" alt="Preview of ${esc(r.title||'sample')}">`:''}
+        <label class="btn" style="cursor:pointer">${r.thumb?'Replace':'+ Add'} preview<input type="file" id="thumbfile" accept="image/png,image/jpeg,image/webp,image/gif" hidden></label>
+        ${r.thumb?'<button class="ghost" id="thumbdel">Remove</button>':''}<div class="hint" id="thumbmsg">A small PNG/JPG snapshot (e.g. a max projection saved from Fiji). It is shrunk to a thumbnail; the real images stay in your image folder.</div></div>`;
+    else input=`<input data-f="${f.k}" type=""${f.t==='date'?'date':f.t==='number'?'number':'text'}" value="${esc(r[f.k])}" placeholder="${esc(f.ph||'Empty')}">`;
     return `<div class="prop"><label>${esc(f.l)}</label>${input}</div>`}).join('');
   const longs=s.fields.filter(f=>f.t==='long'&&!(c==='protocols'&&f.k==='steps')).map(f=>`<div class="lbl">${esc(f.l)}</div><textarea class="block" data-f="${f.k}" style="${f.tall?'min-height:420px':''}" placeholder="${esc(f.ph||'')}">${esc(r[f.k])}</textarea>`).join('');
   let extra='';
@@ -926,6 +975,14 @@ function openPeek(c,id){
         <div style="margin-top:8px"><button class="btn" id="planics">📅 Add medium changes to Google Calendar</button></div>
         <div class="hint">Downloads a calendar file. In Google Calendar: ⚙ Settings → Import & export → Import, pick the file. Nothing goes into your calendar until you import it.</div></div></div>`}}
   }
+  if(c==='experiments'){const ss=DB.samples.filter(x=>x.experiment===id);
+    extra+=`<div class="callout c-blue"><span>🧊</span><div style="flex:1"><b>Samples from this experiment</b>
+      ${ss.length?`<ul class="plain">${ss.map(x=>`<li><a href="#" data-peek="samples:${x.id}">${esc(x.title||'Untitled')}</a> ${tag(x.status)}${x.location?` <span class="hint">· ${esc(x.location)}</span>`:''}</li>`).join('')}</ul>`:'<div class="hint">None yet. Add the fixed samples so you can find them (and their images) later.</div>'}
+      <div style="margin-top:6px"><button class="btn" id="newsample">+ Add a sample</button></div></div></div>`}
+  if(c==='samples'&&r.images){const web=/^https?:\/\//i.test(r.images.trim());
+    extra+=`<div class="callout"><span>🖼️</span><div style="flex:1;min-width:0"><b>Images</b><div style="overflow-wrap:anywhere">${esc(r.images)}</div>
+      <div style="margin-top:6px">${web?`<a class="btn" href="${esc(r.images.trim())}" target="_blank" rel="noopener">Open ↗</a> `:''}<button class="btn" id="copyimg">Copy ${web?'link':'path'}</button></div>
+      ${web?'':'<div class="hint">Browsers cannot open folders on your computer or the lab server directly. Copy the path and paste it into Explorer / Finder or Fiji.</div>'}</div></div>`}
   if(c==='cells'){const hist=DB.splits.filter(x=>x.cell===id).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
     const since=r.split?Math.round((new Date(iso(new Date()))-parse(r.split))/864e5):null;
     extra=`<div class="callout"><span>📈</span><div style="flex:1"><b>Splitting</b> ${since!==null?`<span class="hint">· ${since} day${since===1?'':'s'} since last split</span>`:''}
@@ -964,6 +1021,13 @@ function openPeek(c,id){
   $('#peekin').querySelectorAll('[data-peek]').forEach(el=>el.onclick=e=>{e.preventDefault();const [cc,ii]=el.dataset.peek.split(':');openPeek(cc,ii)});
   if($('#logsplit'))$('#logsplit').onclick=()=>{const sp={id:uid(),title:(r.title||'Cells')+' split '+nice(iso(new Date())),cell:id,date:iso(new Date()),ratio:r.ratio||'',passage:r.passage!==''&&r.passage!=null?Number(r.passage)+1:'',vessel:r.vessel||''};
     DB.splits.push(sp);syncCell(id);save();refreshMain();openPeek('splits',sp.id)};
+  if($('#newsample'))$('#newsample').onclick=()=>{const n=DB.samples.filter(x=>x.experiment===id).length+1;
+    newRow('samples',{title:(r.title||'Sample')+' #'+n,type:'Fixed',status:'Fixed',experiment:id,cell:(r.cells||[])[0]||'',fixdate:r.date||''})};
+  if($('#copyimg'))$('#copyimg').onclick=()=>{const b=$('#copyimg');navigator.clipboard.writeText(r.images.trim()).then(()=>{b.textContent='Copied ✓'},()=>{b.textContent='Copy failed, select the text above'})};
+  if($('#thumbfile'))$('#thumbfile').onchange=e=>{const f=e.target.files[0];if(f)makeThumb(f).then(d=>{const old=r.thumb;r.thumb=d;
+      try{localStorage.setItem(STORE_KEY,JSON.stringify(DB))}catch(err){r.thumb=old;$('#thumbmsg').textContent='The browser storage is full, so the preview was not saved. Remove some previews or keep only the image link.';return}
+      save();refreshMain();openPeek(c,id)},()=>{$('#thumbmsg').textContent='This file could not be read. Browsers cannot show TIFF/CZI/ND2 files: save a PNG or JPG snapshot first (in Fiji: File → Save As → PNG).'})};
+  if($('#thumbdel'))$('#thumbdel').onclick=()=>{delete r.thumb;save();refreshMain();openPeek(c,id)};
   $('#del').onclick=()=>{DB[c]=DB[c].filter(x=>x.id!==id);if(c==='splits'&&r.cell)syncCell(r.cell);save();closePeek();render()};
   $('#dup').onclick=()=>{const copy=JSON.parse(JSON.stringify(r));copy.id=uid();copy.title=(r.title||'Untitled')+' (copy)';if(c==='experiments'){copy.status='Planned';copy.deviations='';copy.results=''}DB[c].push(copy);save();render();openPeek(c,copy.id)};
 }
@@ -1001,9 +1065,172 @@ function bindMain(){
     DB.todos.push({id:uid(),title:tn.value.trim(),status:'Open',source:'Manual',due:day});save();refreshMain();const n=$('#todonew');if(n)n.focus();if($('#tododay'))$('#tododay').value=day};
   m.querySelectorAll('[data-newday]').forEach(el=>el.onclick=()=>newRow('experiments',{date:el.dataset.newday}));
   m.querySelectorAll('[data-newev]').forEach(el=>el.onclick=()=>newRow('myevents',{date:el.dataset.newev,kind:'Other'}));
+  if(view==='search')bindSearch();
+  m.querySelectorAll('[data-gowk]').forEach(el=>el.onclick=()=>{weekOffset=Math.round((parse(el.dataset.gowk)-mondayOf(new Date()))/(7*864e5));view='week';q='';render()});
   m.querySelectorAll('[data-wk]').forEach(el=>el.onclick=()=>{const v=+el.dataset.wk;weekOffset=v?weekOffset+v:0;render()});
   const n=$('#wknotes'); if(n)n.oninput=()=>{const wk=iso(addDays(mondayOf(new Date()),weekOffset*7));(DB.weeks[wk]||={}).notes=n.value;save()};
 }
+
+/* small preview: shrink to max 320 px and store as JPEG text (roughly 10-40 KB) */
+function makeThumb(file){return new Promise((res,rej)=>{const u=URL.createObjectURL(file),img=new Image();
+  img.onload=()=>{const k=Math.min(1,320/Math.max(img.width,img.height)),cv=document.createElement('canvas');cv.width=Math.round(img.width*k);cv.height=Math.round(img.height*k);
+    cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);URL.revokeObjectURL(u);res(cv.toDataURL('image/jpeg',.75))};
+  img.onerror=()=>{URL.revokeObjectURL(u);rej()};img.src=u})}
+
+/* ============ Search ============ */
+let q='';
+function fieldText(f,v){if(v==null||v==='')return '';
+  if(f.t==='rel')return byId(f.c,v)?.title||'';
+  if(f.t==='rels')return (v||[]).map(id=>byId(f.c,id)?.title||'').filter(Boolean).join(', ');
+  if(f.t==='date')return v+' '+nice(v);
+  return String(v)}
+function hilite(text,terms){const re=new RegExp('('+terms.map(t=>t.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')+')','gi');
+  return String(text).split(re).map((p,i)=>i%2?'<mark>'+esc(p)+'</mark>':esc(p)).join('')}
+function snippet(text,terms){const t=String(text).replace(/\s+/g,' '),l=t.toLowerCase();let i=Math.min(...terms.map(x=>{const j=l.indexOf(x);return j<0?1e9:j}));
+  if(i===1e9)i=0;const a=Math.max(0,i-50);return (a?'…':'')+t.slice(a,a+140)+(a+140<t.length?'…':'')}
+/* "Find in lab book": describe what you want in plain words, get the most similar entries first.
+   Works offline: words are matched with lab synonyms (FOXA2 = HNF3B, nuclei = DAPI/Hoechst, ...),
+   word endings (droplet = droplets) and small typos. Rare words count more than common ones. */
+const SYN=[
+  ['staining','stain','stained','immunostaining','immunofluorescence','if','antibody','antibodies','ab','primary antibody','secondary antibody'],
+  ['imaging','image','images','imaged','microscopy','microscope','confocal','spinning disk','widefield','live imaging','time-lapse','timelapse'],
+  ['droplet','droplets','microfluidic','microfluidics','encapsulation','hfe','chip'],
+  ['collagen','collagen i','col1','col i','coli','collagen 1','bulk collagen'],
+  ['matrigel','geltrex','basement membrane','ecm'],
+  ['fixation','fixed','fix','pfa','paraformaldehyde','formaldehyde'],
+  ['nuclei','nucleus','nuclear','dapi','hoechst','sytox','draq5'],
+  ['actin','f-actin','phalloidin','lifeact'],
+  ['permeabilisation','permeabilization','triton','saponin','tween'],
+  ['blocking','block','bsa','donkey serum','goat serum','normal serum'],
+  ['endoderm','definitive endoderm','de','foxa2','sox17','cxcr4','hnf3b','hnf3β','gata6','stemdiff'],
+  ['foxa2','hnf3b','hnf3β','hnf-3b'],
+  ['mesoderm','brachyury','tbxt','mixl1','chir','chir99021'],
+  ['ectoderm','neuroectoderm','pax6','sox1','nestin'],
+  ['pluripotency','pluripotent','ipsc','ipscs','hipsc','oct4','oct3/4','pou5f1','sox2','nanog','tra-1-60','ssea4','mtesr','e8'],
+  ['epiblast','epiblastoid','epiblastoids','lumen','podxl','podocalyxin'],
+  ['emt','mesenchymal','vimentin','snail','slug','zeb1','n-cadherin','ncad','cdh2','fibronectin'],
+  ['e-cadherin','ecad','cdh1','zo-1','zo1','tight junction','epithelial'],
+  ['cardiac','cardiomyocyte','cardiomyocytes','heart','ctnt','tnnt2','nkx2.5','nkx2-5','actinin','mlc2v','beating'],
+  ['lung','pulmonary','nkx2.1','nkx2-1','sftpc','sox9','airway','alveolar'],
+  ['proliferation','ki67','ki-67','edu','phh3','brdu'],
+  ['apoptosis','cleaved caspase','caspase','tunel','cell death','viability','live/dead'],
+  ['organoid','organoids','spheroid','spheroids','aggregate','aggregates'],
+  ['passage','split','splitting','dissociation','accutase','relesr','tryple','gentle cell dissociation'],
+  ['rock inhibitor','y-27632','y27632','clonear','cloner','cloner2'],
+  ['flow cytometry','facs','sorting','sort'],
+  ['segmentation','segment','cellpose','stardist','ilastik','fiji','imagej','quantification','quantify','analysis'],
+  ['mouse','ms','anti-mouse'],['rabbit','rb','anti-rabbit'],['goat','gt','anti-goat'],['donkey','dk'],['rat','anti-rat'],['chicken','ck'],
+  ['green','488','af488','alexa 488','gfp','fitc'],
+  ['red','568','594','561','af568','af594','alexa 568','alexa 594','mcherry','rfp','tdtomato'],
+  ['far red','647','633','638','af647','alexa 647','cy5'],
+  ['blue','405','dapi','bfp'],
+  ['control','controls','untreated','secondary only','negative control','positive control'],
+  ['ibidi','u-slide','µ-slide','well plate','chamber slide','coverslip']
+];
+const STOP=new Set(('i a an the for in on at with of and or to from by did do does done ever have has had my me we our is are was were be been '+
+  'something anything like that this these those any some what which who where when how can could would should show find search look looking '+
+  'want need past before previous experiment experiments thing things stuff etc all available there it its use used using about '+
+  'ich und mit für in im der die das den dem ein eine einen habe hab schon mal was welche welcher gibt es ist sind auch noch von zu').split(' '));
+const sNorm=t=>String(t||'').toLowerCase().replace(/[ä]/g,'ae').replace(/[ö]/g,'oe').replace(/[ü]/g,'ue').replace(/ß/g,'ss').replace(/[‐-–—]/g,'-').replace(/\s+/g,' ');
+const sStem=w=>w.length>5&&w.endsWith('ies')?w.slice(0,-3)+'y':w.length>4&&/(ing|ed)$/.test(w)?w.replace(/(ing|ed)$/,''):w.length>3&&/[^s]s$/.test(w)?w.slice(0,-1):w;
+function editDist1(a,b){if(Math.abs(a.length-b.length)>1)return false;let i=0,j=0,d=0;
+  while(i<a.length&&j<b.length){if(a[i]===b[j]){i++;j++;continue}if(++d>1)return false;
+    if(a.length>b.length)i++;else if(b.length>a.length)j++;else if(a[i+1]===b[j]&&a[i]===b[j+1]){i+=2;j+=2}else{i++;j++}}
+  return d+(a.length-i)+(b.length-j)<=1}
+/* split the description into "concepts"; each concept = the word plus its synonyms */
+function sConcepts(query){
+  let s=' '+sNorm(query).replace(/[^\p{L}\p{N}µβ\-\/\.\s]/gu,' ')+' ';const out=[];
+  const multi=SYN.flatMap(g=>g.filter(v=>v.includes(' ')).map(v=>[v,g])).sort((a,b)=>b[0].length-a[0].length);
+  for(const [v,g] of multi){const i=s.indexOf(' '+v+' ');if(i>=0){out.push({word:v,vars:new Set(g)});s=s.slice(0,i)+' '+s.slice(i+v.length+1)}}
+  s.split(/\s+/).map(w=>w.replace(/^[\.\-\/]+|[\.\-\/]+$/g,'')).filter(w=>w&&!STOP.has(w)).forEach(w=>{
+    if(out.some(c=>c.word===w))return;const st=sStem(w),vars=new Set([w,st]);
+    SYN.forEach(g=>{if(g.includes(w)||g.includes(st))g.forEach(v=>vars.add(v))});
+    out.push({word:w,vars,fuzzy:w.length>=5})});
+  return out}
+function sVarRe(v){const e=v.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+  return new RegExp('(^|[^\\p{L}\\p{N}])'+e+(v.length<=3?'(?=$|[^\\p{L}\\p{N}])':''),'u')}
+/* all text of one entry, field by field, including linked things (protocol name, stains of its samples, plans, imaging) */
+function sDoc(c,r){const s=SCHEMA[c],W={title:4,target:3,markers:3,stains:3,fluor:2,type:2,category:2,condition:2,protocol:2};
+  const parts=s.fields.filter(f=>f.t!=='thumb').map(f=>({l:f.l,w:W[f.k]||1,t:f.t==='scope'?String(r[f.k]||''):(f.k==='stains'&&r[f.k]?.length?'stained with ':'')+fieldText(f,r[f.k])})).filter(x=>x.t);
+  if(c==='experiments'){
+    (r.plans||[]).forEach(p=>parts.push({l:(p.kind||'Other')+' plan',w:2,t:[p.name,byId('protocols',p.protocol)?.title,p.text].filter(Boolean).join(' · ')}));
+    const g=r.img||{};const im=[g.objective,g.mode,g.channels,g.z?'z-stack':''].filter(Boolean).join(' · ');if(im)parts.push({l:'Imaging settings',w:1,t:im});
+    const smp=DB.samples.filter(x=>x.experiment===r.id);
+    if(smp.length)parts.push({l:'Samples',w:2,t:smp.map(x=>[x.title,x.condition,x.stains?.length?'stained with '+fieldText({t:'rels',c:'reagents'},x.stains):''].filter(Boolean).join(' – ')).join(' · ')});}
+  return parts.map(p=>({...p,n:sNorm(p.t)}))}
+/* where a reagent has been used: samples stained with it, protocols that need it */
+function sUsage(r){const smp=DB.samples.filter(x=>(x.stains||[]).includes(r.id)),pr=DB.protocols.filter(p=>(p.reagents||[]).includes(r.id));
+  const ex=new Set(smp.map(x=>x.experiment).filter(Boolean));
+  return [smp.length?`stained ${smp.length} sample${smp.length>1?'s':''}`:'',ex.size?`${ex.size} experiment${ex.size>1?'s':''}`:'',pr.length?`in ${pr.length} protocol${pr.length>1?'s':''}`:''].filter(Boolean).join(' · ')}
+function sMatch(con,parts){let best=null;
+  for(const p of parts){for(const v of con.vars){if(!sVarRe(v).test(p.n))continue;const ex=v===con.word||v===sStem(con.word),w=p.w*(ex?1.5:.6);if(!best||w>best.w)best={w,p,v,exact:ex}}}
+  if(!best&&con.fuzzy){for(const p of parts){const tok=p.n.split(/[^\p{L}\p{N}]+/u).find(t=>t.length>=4&&editDist1(t,con.word));if(tok){best={w:p.w*.7,p,v:tok};break}}}
+  return best}
+const S_GROUPS=[
+  {h:'🧪 Did I do this before?',sub:'Past experiments and samples, most similar first',cs:['experiments','samples']},
+  {h:'🧰 What is available',sub:'Antibodies, stains and other reagents, protocols, cell lines and microscopes',cs:['reagents','protocols','cells','microscopes']},
+  {h:'🗂️ Also mentioned in',sub:'',cs:['todos','splits','myevents']}];
+let sMore={};
+function sResults(){
+  const cons=sConcepts(q);
+  if(!cons.length)return `<div class="sexamples"><div class="hint" style="margin-bottom:6px">Try for example:</div>${['FOXA2 staining in collagen droplets','antibodies for cardiac markers','nuclei stain far red','EMT vimentin','fixed endoderm samples','live imaging with incubation'].map(x=>`<button class="chip schip" data-sq="${esc(x)}">${esc(x)}</button>`).join('')}
+    <p class="hint" style="margin-top:14px">Write it like you would say it. Synonyms are understood (e.g. <i>nuclei</i> also finds DAPI and Hoechst, <i>FOXA2</i> also finds HNF3B, <i>droplets</i> finds microfluidic), small typos are forgiven, and entries that match most of your words come first.</p></div>`;
+  const all=[];
+  for(const [c,s] of Object.entries(SCHEMA)){DB[c].forEach(r=>{const parts=sDoc(c,r);all.push({c,r,parts,m:cons.map(k=>sMatch(k,parts))})})}
+  const N=all.length||1,idf=cons.map((k,i)=>Math.log(1+N/(1+all.filter(x=>x.m[i]).length)));
+  all.forEach(x=>{x.got=x.m.filter(Boolean).length;x.cov=x.got/cons.length;x.score=x.m.reduce((a,m,i)=>a+(m?m.w*idf[i]:0),0)+x.cov*10;
+    if(x.c==='reagents')x.score+=({OK:.5,Low:.2,Out:-1,'Make new':-.5}[x.r.status]||0);
+    if(x.c==='experiments'||x.c==='samples')x.score+=((x.r.date||x.r.fixdate||'')>'' ? .1:0)});
+  const minGot=cons.length>=3?2:1;
+  const hits=all.filter(x=>x.got>=Math.min(minGot,cons.length)).sort((a,b)=>b.cov-a.cov||b.score-a.score);
+  const vars=[...new Set(cons.flatMap(k=>[...k.vars]))];
+  const hl=t=>{let out=esc(t);const vs=vars.filter(v=>v.length>1).sort((a,b)=>b.length-a.length).map(v=>esc(v).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
+    if(!vs.length)return out;return out.replace(new RegExp('(^|[^\\p{L}\\p{N}])('+vs.join('|')+')','giu'),'$1<mark>$2</mark>')};
+  const card=x=>{const s=SCHEMA[x.c],st=s.fields.find(f=>f.k==='status'&&f.t==='select');
+    const shown=[...new Map(x.m.filter(m=>m&&m.p.l!=='Name'&&m.p.l!==s.fields[0].l).map(m=>[m.p.l,m.p])).values()].slice(0,3);
+    const miss=cons.filter((k,i)=>!x.m[i]).map(k=>k.word);
+    const when=x.r.date||x.r.fixdate;const use=x.c==='reagents'?sUsage(x.r):'';
+    const ab=x.c==='reagents'?[x.r.target&&'target '+x.r.target,x.r.host,x.r.fluor,x.r.dilution&&'dilution '+x.r.dilution,x.r.location&&'📍 '+x.r.location].filter(Boolean).join(' · '):'';
+    return `<div class="hit" data-open="${x.c}:${x.r.id}">${x.r.thumb?`<img class="thumb" src="${esc(x.r.thumb)}" alt="">`:`<span class="hico">${s.icon}</span>`}<div style="min-width:0;flex:1">
+      <div><b>${hl(x.r.title||'Untitled')}</b> ${st?tag(x.r.status):''} ${when?`<span class="hint">${nice(when)}</span>`:''}</div>
+      ${ab?`<div class="hs">${hl(ab)}</div>`:''}
+      ${shown.map(p=>`<div class="hs">${esc(p.l)}: ${hl(snippet(p.t,vars.filter(v=>p.n.includes(v))))}</div>`).join('')}
+      ${use?`<div class="hs">↳ used: ${esc(use)}</div>`:''}
+      ${miss.length?`<div class="hs smiss">not mentioned: ${miss.map(esc).join(', ')}</div>`:''}</div><span class="smatch" title="How many of your words this entry matches">${x.got}/${cons.length}</span></div>`};
+  const weeks=Object.entries(DB.weeks).filter(([w,v])=>v.notes).map(([w,v])=>{const p=[{l:'notes',w:1,t:v.notes,n:sNorm(v.notes)}];const m=cons.map(k=>sMatch(k,p));return {w,v,got:m.filter(Boolean).length}})
+    .filter(x=>x.got>=Math.min(minGot,cons.length)).sort((a,b)=>b.got-a.got||b.w.localeCompare(a.w))
+    .map(({w,v,got})=>`<div class="hit" data-gowk="${w}"><span class="hico">📅</span><div style="min-width:0;flex:1"><b>Week ${isoWeek(parse(w))} notes</b> <span class="hint">from ${nice(w)}</span><div class="hs">${hl(snippet(v.notes,vars.filter(x=>sNorm(v.notes).includes(x))))}</div></div><span class="smatch">${got}/${cons.length}</span></div>`);
+  const out=S_GROUPS.map((g,gi)=>{let list=hits.filter(x=>g.cs.includes(x.c)).map(card);if(gi===0)list=list.concat(weeks);
+    if(!list.length)return gi<2?`<h2>${g.h}</h2><div class="hint">Nothing yet.</div>`:'';
+    const lim=sMore[gi]?999:8;
+    return `<h2>${g.h} <span class="hint">${list.length}</span></h2>${g.sub?`<div class="hint" style="margin:-4px 0 8px">${g.sub}</div>`:''}<div class="sres">${list.slice(0,lim).join('')}</div>
+      ${list.length>lim?`<button class="ghost" data-smore="${gi}" style="margin-top:6px">Show ${list.length-lim} more</button>`:''}`}).join('');
+  return `<div class="hint slook" style="margin:2px 0 4px">Looking for: ${cons.map(k=>`<span class="chip">${esc(k.word)}${k.vars.size>2?` <span class="hint" title="${esc([...k.vars].join(', '))}">+${k.vars.size-2} synonyms</span>`:''}</span>`).join(' ')}</div>
+    ${out}
+    <div class="callout c-blue" style="margin-top:22px"><span>💬</span><div><b>Need a smarter answer?</b> Click <b>Copy for Claude</b> and paste it into the LAB APP chat with your question, e.g. <i>"which of these would work as a control?"</i>. Only the entries shown here are copied.<div style="margin-top:6px"><button class="btn" id="scopy">📋 Copy for Claude</button> <span class="hint" id="scopied"></span></div></div></div>`}
+/* plain-text version of the top results, to paste into a chat with Claude */
+function sCopyText(){const cons=sConcepts(q),rows=[];
+  for(const [c,s] of Object.entries(SCHEMA))DB[c].forEach(r=>{const parts=sDoc(c,r),got=cons.filter(k=>sMatch(k,parts)).length;if(got)rows.push({c,s,r,parts,got})});
+  rows.sort((a,b)=>b.got-a.got);
+  return `WellPlanned search: "${q}"\n(${rows.length} matching entries, best ${Math.min(rows.length,25)} below)\n\n`+rows.slice(0,25).map(x=>`## ${x.s.one}: ${x.r.title||'Untitled'} (matches ${x.got}/${cons.length})\n`+x.parts.filter(p=>p.l!==x.s.fields[0].l).map(p=>`- ${p.l}: ${String(p.t).replace(/\s*\n\s*/g,' / ').slice(0,400)}`).join('\n')).join('\n\n')}
+function searchPage(){
+  return `<div class="page"><div class="pico">🔎</div><h1>Find in lab book</h1>
+    <div class="sub">Describe what you are looking for in your own words. I look through all experiments, samples, protocols, reagents, cell lines, microscopes, to-dos and week notes.</div>
+    <div class="bigq"><span>🔍</span><input id="bigq" type="search" placeholder="e.g. FOXA2 staining in collagen droplets" value="${esc(q)}" autocomplete="off"></div>
+    <div id="sresults">${sResults()}</div></div>`}
+function bindSearch(){const m=$('#main');
+  m.querySelectorAll('[data-sq]').forEach(el=>el.onclick=()=>{runSearch(el.dataset.sq,true)});
+  m.querySelectorAll('[data-smore]').forEach(el=>el.onclick=()=>{sMore[el.dataset.smore]=1;runSearch(q)});
+  const c=$('#scopy');if(c)c.onclick=()=>{const t=sCopyText();(navigator.clipboard?.writeText(t)||Promise.reject()).then(()=>{$('#scopied').textContent='Copied! Now paste it in the chat.'})
+    .catch(()=>{const a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();try{document.execCommand('copy');$('#scopied').textContent='Copied! Now paste it in the chat.'}catch(e){$('#scopied').textContent='Could not copy, sorry.'}a.remove()})};
+  const b=$('#bigq');if(b)b.oninput=e=>runSearch(e.target.value)}
+function runSearch(v,fill){if(v!==q)sMore={};q=v;
+  const sb=$('#search');if(sb&&document.activeElement!==sb)sb.value=q;
+  if(view==='search'&&$('#sresults')){const b=$('#bigq');if(b&&(fill||document.activeElement!==b))b.value=q;
+    $('#sresults').innerHTML=sResults();bindMain();return}
+  if(!q.trim())return;view='search';
+  document.querySelectorAll('[data-v]').forEach(b=>b.classList.toggle('on',b.dataset.v===view));
+  $('#main').innerHTML=pageHtml();bindMain();$('#main').scrollTop=0}
 
 /* ============ Backup ============ */
 function exportData(){
@@ -1038,7 +1265,9 @@ $('#importfile').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)
     if(d.wellplannedImport||!d.experiments){mergeImport(d);return}
     DB=d;for(const k of Object.keys(SCHEMA))DB[k]||=[];DB.weeks||={};DB.events||=[];save();closePeek();render()
   }catch(err){console.error(err);importMsg(`Something went wrong while importing <b>${esc(f.name)}</b>: ${esc(err.message)}. Please send me a screenshot of this message.`)}})};
-document.addEventListener('keydown',e=>{if(e.key==='Escape')closePeek()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closePeek();
+  const typing=/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName||'');
+  if((e.key==='/'&&!typing)||((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k')){e.preventDefault();$('#search').focus();$('#search').select()}});
 
 try{stockFromHeadsUps()}catch(e){}
 render();
