@@ -171,6 +171,9 @@ textarea.block{width:100%;min-height:90px;border:1px solid var(--line);border-ra
 .hint{font-size:12px;color:var(--muted)}
 #peek.wide{width:min(820px,100vw)}
 /* imaging settings of an experiment */
+.planbox{background:#f6f1ff;border-left:4px solid var(--purple-s);border-radius:12px;padding:12px 14px;margin:14px 0}
+.plancard{background:#fff;border:1px solid #e6dcfb;border-radius:10px;padding:8px 10px;margin-top:8px}
+.plancard input,.plancard select{border:1px solid #e6dcfb;background:#fff;border-radius:6px;padding:3px 6px}
 .imgbox{background:#eef5ff;border-left:4px solid var(--blue-s);border-radius:12px;padding:12px 14px;margin:14px 0}
 .imgbox .prop{grid-template-columns:130px 1fr}
 .imgbox input,.imgbox select{border:1px solid #cfe0fb;background:#fff;border-radius:6px;padding:3px 6px}
@@ -269,6 +272,7 @@ const SCHEMA = {
     {k:'category',t:'select',l:'Category',o:['Cell culture','Microfabrication','Microfluidics','Differentiation','Staining','Live imaging','Treatment','Flow cytometry','Molecular biology','Transfection','Fixation','Other']},
     {k:'duration',t:'text',l:'Duration'},
     {k:'reagents',t:'rels',l:'Reagents needed',c:'reagents'},
+    {k:'linked',t:'rels',l:'Linked protocols',c:'protocols'},
     {k:'controls',t:'long',l:'Standard controls'},
     {k:'steps',t:'long',l:'Steps',ph:'1. ...\n2. ...',tall:true}]},
   todos:{label:'To-dos',icon:'✅',one:'to-do',tabsBy:'status',cols:['title','kind','status','priority','due','source','from'],fields:[
@@ -433,6 +437,23 @@ function imgShort(e){const g=e.img||{}, b=[];
   if(g.channels)b.push(g.channels);
   return b.join(' · ')}
 function hasImaging(e){const g=e.img||{};return !!(e.imaging||g.objective||g.mode||g.channels)}
+/* Plans on an experiment: e.plans = [{id, kind:'Imaging'|'Staining'|'Other', name, protocol, text}] (as many as you like) */
+const PLANKIND={Imaging:{icon:'🔬',ph:'Which days / time points, which samples, channels, z-stack, how many positions, where the images go...'},
+  Staining:{icon:'🎨',ph:'Fixation (PFA, time), permeabilisation, blocking, primary + secondary antibodies with dilutions, DAPI, incubation times, controls (secondary only)...'},
+  Other:{icon:'📋',ph:'e.g. FACS, qPCR, RNA collection, drug treatment: what, when, how much...'}};
+function plansBlock(r){const pl=r.plans||[];
+  const card=x=>{const k=PLANKIND[x.kind]||PLANKIND.Other;
+    return `<div class="plancard"><div style="display:flex;gap:6px;align-items:center">
+      <span>${k.icon}</span><select data-pl="${x.id}:kind" style="width:auto">${Object.keys(PLANKIND).map(o=>`<option ${x.kind===o?'selected':''}>${o}</option>`).join('')}</select>
+      <input data-pl="${x.id}:name" value="${esc(x.name||'')}" placeholder="Name, e.g. day 5 IF" style="flex:1;min-width:120px">
+      <button class="btn" data-pldel="${x.id}" title="Remove this plan">×</button></div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px"><span class="hint">Protocol</span><select data-pl="${x.id}:protocol" style="flex:1;min-width:0;width:auto;max-width:100%"><option value="">—</option>${DB.protocols.map(o=>`<option value="${o.id}" ${x.protocol===o.id?'selected':''}>${esc(o.title||'Untitled')}</option>`).join('')}</select>
+      <span class="hint">Date</span><input data-pl="${x.id}:date" type="date" style="width:auto" value="${esc(x.date||'')}"></div>
+      <textarea class="block" data-pl="${x.id}:text" placeholder="${esc(k.ph)}" style="margin-top:6px;min-height:90px">${esc(x.text||'')}</textarea></div>`};
+  return `<div class="planbox"><b>📋 Plans</b> <span class="hint">imaging, staining or anything else, as many as you need</span>
+    ${pl.map(card).join('')}
+    <div style="margin-top:8px">${Object.keys(PLANKIND).map(k=>`<button class="btn" data-pladd="${k}">+ ${PLANKIND[k].icon} ${k==='Other'?'Other':k} plan</button>`).join(' ')}</div></div>`}
+function plansShort(e){return (e.plans||[]).map(x=>(PLANKIND[x.kind]||PLANKIND.Other).icon+' '+esc(x.name||x.kind+' plan')).join(' · ')}
 function imgBlock(r){
   const g=r.img||{}, m=scopeByName(r.microscope), objs=lines(m?.objectives);
   if(g.objective&&!objs.includes(g.objective))objs.push(g.objective);
@@ -575,7 +596,7 @@ function weekPage(){
     const cards=exps.filter(e=>e.date===ds).map(e=>{
       const p=byId('protocols',e.protocol);
       return `<div class="card" style="border-left-color:var(--${COLORS[e.status]||'purple'}-s)" data-open="experiments:${e.id}"><div class="t">${esc(e.title||'Untitled')}</div>
-        ${tag(e.status)}<div class="m">${p?'📘 '+esc(p.title):''}${e.microscope?'<br>🔬 '+esc(e.microscope):''}${e.img&&e.img.objective?' · '+esc(e.img.objective.split('/')[0].trim()):''}</div></div>`}).join('');
+        ${tag(e.status)}<div class="m">${p?'📘 '+esc(p.title):''}${e.microscope?'<br>🔬 '+esc(e.microscope):''}${e.img&&e.img.objective?' · '+esc(e.img.objective.split('/')[0].trim()):''}${e.plans&&e.plans.length?'<br>'+plansShort(e):''}</div></div>`}).join('');
     /* own events (birthdays, talks ...) */
     const own=DB.myevents.filter(x=>x.date===ds).sort((a,b)=>(a.time||'').localeCompare(b.time||'')).map(x=>`<div class="myev k-${EVKIND[x.kind]||'other'}" data-open="myevents:${x.id}">${EVICON[x.kind]||'📌'} ${x.time?`<span class="evt">${esc(x.time)}</span> `:''}${esc(x.title||'Untitled')}</div>`).join('');
     /* medium changes (auto to-dos from split log and droplet runs) also show in the day column */
@@ -875,14 +896,14 @@ function openPeek(c,id){
     else if(f.t==='scope'){const names=DB.microscopes.map(m=>m.title||'').filter(Boolean);if(r[f.k]&&!names.includes(r[f.k]))names.push(r[f.k]);
       input=`<select data-f="${f.k}"><option value="">—</option>${names.map(n=>{const m=scopeByName(n);return `<option value="${esc(n)}" ${r[f.k]===n?'selected':''}>${esc(n)}${m&&m.type?' · '+esc(m.type):''}${m&&m.status==='Out of service'?' (out of service)':''}</option>`}).join('')}<option value="__new">+ Add a microscope…</option></select>`}
     else if(f.t==='rels'){const cur=r[f.k]||[];
-      input=`<div class="chips">${cur.map(id=>{const o=byId(f.c,id);return o?`<span class="chip">${esc(o.title||'Untitled')}<button data-unlink="${f.k}:${id}" title="Remove">×</button></span>`:''}).join('')}
+      input=`<div class="chips">${cur.map(id=>{const o=byId(f.c,id);return o?`<span class="chip"><a href="#" data-peek="${f.c}:${id}" title="Open" style="color:inherit;text-decoration:none">${esc(o.title||'Untitled')}</a><button data-unlink="${f.k}:${id}" title="Remove">×</button></span>`:''}).join('')}
         <select data-link="${f.k}" style="width:auto"><option value="">+ add</option>${DB[f.c].filter(o=>!cur.includes(o.id)).map(o=>`<option value="${o.id}">${esc(o.title||'Untitled')}</option>`).join('')}</select></div>`}
     else input=`<input data-f="${f.k}" type="${f.t==='date'?'date':f.t==='number'?'number':'text'}" value="${esc(r[f.k])}" placeholder="${esc(f.ph||'Empty')}">`;
     return `<div class="prop"><label>${esc(f.l)}</label>${input}</div>`}).join('');
   const longs=s.fields.filter(f=>f.t==='long'&&!(c==='protocols'&&f.k==='steps')).map(f=>`<div class="lbl">${esc(f.l)}</div><textarea class="block" data-f="${f.k}" style="${f.tall?'min-height:420px':''}" placeholder="${esc(f.ph||'')}">${esc(r[f.k])}</textarea>`).join('');
   let extra='';
   if(c==='experiments'){const p=byId('protocols',r.protocol);
-    extra+=imgBlock(r);
+    extra+=imgBlock(r)+plansBlock(r);
     if(p){const rs=(p.reagents||[]).map(id=>byId('reagents',id)).filter(Boolean);
       extra+=`<div class="callout"><span>📘</span><div><b>From protocol “${esc(p.title)}”</b>
       ${rs.length?`<div>Reagents: ${rs.map(x=>`${esc(x.title)} ${tag(x.status)}`).join(' ')}</div>`:''}
@@ -920,6 +941,11 @@ function openPeek(c,id){
     el.addEventListener(live?'input':'change',()=>{const g=(r.img||={});g[k]=el.type==='checkbox'?el.checked:el.value;save();refreshMain();
       if(live){const sm=$('#imgsum');if(sm)sm.innerHTML=imgSumHtml(g)}else{const y=$('#peek').scrollTop;openPeek(c,id);$('#peek').scrollTop=y}})});
   const ic=$('#imgcopy');if(ic)ic.onchange=()=>{const src=byId('experiments',ic.value);if(!src)return;r.img=JSON.parse(JSON.stringify(src.img||{}));if(!r.microscope&&src.microscope)r.microscope=src.microscope;save();refreshMain();openPeek(c,id)};
+  $('#peekin').querySelectorAll('[data-pladd]').forEach(b=>b.onclick=()=>{(r.plans||=[]).push({id:uid(),kind:b.dataset.pladd,name:'',protocol:'',date:'',text:''});save();refreshMain();const y=$('#peek').scrollTop;openPeek(c,id);$('#peek').scrollTop=y});
+  $('#peekin').querySelectorAll('[data-pldel]').forEach(b=>b.onclick=()=>{r.plans=(r.plans||[]).filter(x=>x.id!==b.dataset.pldel);save();refreshMain();const y=$('#peek').scrollTop;openPeek(c,id);$('#peek').scrollTop=y});
+  $('#peekin').querySelectorAll('[data-pl]').forEach(el=>{const [pid,k]=el.dataset.pl.split(':'), live=el.tagName!=='SELECT';
+    el.addEventListener(live?'input':'change',()=>{const x=(r.plans||[]).find(q=>q.id===pid);if(!x)return;x[k]=el.value;save();refreshMain();
+      if(!live){const y=$('#peek').scrollTop;openPeek(c,id);$('#peek').scrollTop=y}})});
   $('#peekin').querySelectorAll('[data-plan]').forEach(b=>b.onclick=()=>{r.plan=b.dataset.plan;save();refreshMain();openPeek(c,id)});
   if(c==='experiments'){const di=$('#peekin').querySelector('[data-f="date"]');if(di)di.addEventListener('change',()=>openPeek(c,id))}
   const pi=$('#planics');if(pi)pi.onclick=()=>{if(DB.settings?.gClientId){addPlanToGoogle(r,pi);return}
