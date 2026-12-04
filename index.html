@@ -272,16 +272,20 @@ const SCHEMA = {
     {k:'controls',t:'long',l:'Controls',ph:'e.g. untreated, secondary-only, single stains for bleed-through...'},
     {k:'deviations',t:'long',l:'Deviations from protocol',ph:'What did you do differently? Why?'},
     {k:'results',t:'long',l:'Results and notes',ph:'Where are the images saved? Segmentation / quantification notes...'}]},
-  samples:{label:'Samples',icon:'🧊',one:'sample',tabsBy:'type',cols:['title','thumb','status','cell','condition','fixdate','stains','location'],fields:[
+  samples:{label:'Samples',icon:'🧊',one:'sample',tabsBy:'type',cols:['title','thumb','status','cell','diff','timepoint','fixdate','free','location'],fields:[
     {k:'title',t:'text',l:'Sample ID'},
     {k:'type',t:'select',l:'Type',o:['Fixed','Frozen stock','Lysate / RNA','Other']},
     {k:'status',t:'select',l:'Status',o:['Fixed','Stained','Imaged','Analysed','Used up','Discarded']},
     {k:'experiment',t:'rel',l:'Experiment',c:'experiments'},
     {k:'cell',t:'rel',l:'Cell line',c:'cells'},
     {k:'condition',t:'text',l:'Condition',ph:'e.g. CHIR 6 µM, untreated control'},
-    {k:'timepoint',t:'text',l:'Day / time point',ph:'e.g. day 2'},
+    {k:'diff',t:'text',l:'Differentiation',ph:'e.g. Cardiac, Definitive endoderm, none (iPSC)'},
+    {k:'timepoint',t:'text',l:'Day of differentiation',ph:'e.g. Day 2'},
     {k:'fixdate',t:'date',l:'Fixed on'},
-    {k:'fixative',t:'text',l:'Fixation',ph:'e.g. 4% PFA, 30 min RT'},
+    {k:'fixprotocol',t:'rel',l:'Fixation protocol',c:'protocols'},
+    {k:'fixative',t:'text',l:'Fixation',ph:'e.g. 4% PFA, 20 min RT'},
+    {k:'used',t:'text',l:'Channels taken',ph:'e.g. 488 (green): SOX2 tag'},
+    {k:'free',t:'text',l:'Free channels',ph:'e.g. 405 (blue), 561 (red), 640 (far red)'},
     {k:'stains',t:'rels',l:'Antibodies / stains',c:'reagents'},
     {k:'format',t:'text',l:'Format',ph:'e.g. droplets in 8-well ibidi, coverslip'},
     {k:'location',t:'text',l:'Storage location',ph:'e.g. 4 °C fridge 2, box B, slot 3'},
@@ -410,6 +414,61 @@ function dropletPlan(e){
   }
   return steps.map(x=>({...x,date:iso(addDays(parse(e.date),x.off))}));
 }
+/* ============ Fixed samples ============
+   "🧊 Fixed today" in an experiment saves one fixed sample per cell line straight away:
+   cell line, kind of differentiation, day of differentiation, fixation protocol and which fluorescence channels are taken / free. */
+const CHANNELS=[
+  {k:'405',l:'405 (blue)',re:/\b(dapi|hoechst|bfp|ebfp2?|tagbfp|mtagbfp2?|cfp|cerulean|405|350|alexa ?fluor ?405|af ?405|bv ?421|pacific blue)\b/i},
+  {k:'488',l:'488 (green)',re:/(\b(e|m|ac|sf|t)?gfp\b|green|mneongreen|neongreen|venus|yfp|citrine|clover|\b488\b|fitc|fluo-?\d|calcein|af ?488|alexa ?fluor ?488)/i},
+  {k:'561',l:'561 (red)',re:/(mcherry|tdtomato|\brfp\b|tagrfp|mscarlet|mruby|dsred|mkate|\b5(46|55|61|68|94)\b|\bcy3\b|tritc|texas red|phalloidin.?(5|6)\d\d)/i},
+  {k:'640',l:'640 (far red)',re:/(far.?red|irfp|mirfp|\b6(33|40|47|50|60)\b|\bcy5\b|sytox red|draq5|\bsir-|\bapc\b)/i}];
+/* which channel a piece of text (a marker or a reagent) uses, or null */
+function chanOf(t){const c=CHANNELS.find(x=>x.re.test(t||''));return c?c.k:null}
+/* channels of a cell line + stains: {taken:[{k,what}], free:[labels], unknown:[texts we could not place]} */
+function channelMap(cellId,stainIds){const taken=[],unknown=[];
+  const cl=byId('cells',cellId);
+  if(cl&&cl.markers&&!/^\s*none/i.test(cl.markers))cl.markers.split(/[,;\n]+/).map(x=>x.trim()).filter(Boolean).forEach(m=>{
+    const k=chanOf(m);if(k)taken.push({k,what:m+' (reporter)'});else if(/tag|fluor|reporter|fp\b/i.test(m))unknown.push(m)});
+  if(cl&&!taken.length&&unknown.length===0&&/tag|reporter/i.test(cl.title||''))unknown.push(cl.title);
+  (stainIds||[]).map(id=>byId('reagents',id)).filter(Boolean).forEach(r=>{const k=chanOf(r.fluor)||chanOf(r.title);if(k)taken.push({k,what:r.title});
+    else if(r.type!=='Primary antibody')unknown.push(r.title)});
+  const used=new Set(taken.map(x=>x.k));
+  return {taken,unknown,free:CHANNELS.filter(c=>!used.has(c.k)).map(c=>c.l)}}
+function chanText(m){const lab=k=>CHANNELS.find(c=>c.k===k).l;
+  return {used:[...m.taken.map(x=>lab(x.k)+': '+x.what),...m.unknown.map(u=>'? '+u+' (colour unknown)')].join('; '),free:m.free.join(', ')+(m.unknown.length?' (check: colour of '+m.unknown.join(', ')+' unknown)':'')}}
+/* the protocol that describes fixation: category Fixation, a name with "fix", else the staining protocol (its part A is fixation) */
+function fixProtocol(){const P=DB.protocols;return P.find(p=>p.category==='Fixation')||P.find(p=>/fix/i.test(p.title||''))||P.find(p=>/fixation/i.test(p.steps||''))||null}
+/* short fixation text from the protocol, e.g. "4 % PFA, 20 min at RT" */
+function fixShort(p){if(!p)return '';const l=(p.steps||'').split('\n').find(x=>/pfa|formaldehyde|methanol/i.test(x));if(!l)return '';
+  const m=l.match(/\d+(?:[.,]\d+)?\s*%\s*(?:PFA|paraformaldehyde|formaldehyde)|ice.?cold methanol|methanol/i),t=l.match(/\d+\s*min(?:utes)?(?:\s*(?:at|on)?\s*(?:RT|room temperature|4\s*°C|-20\s*°C|ice))?/i);
+  return m?(m[0]+(t?', '+t[0]:'')).replace(/\s+/g,' '):''}
+/* kind of differentiation of an experiment */
+function diffKind(e){if(e.plan==='Cardiac differentiation')return 'Cardiac';if(e.plan==='Stop after CHIR')return 'Mesoderm (stopped after CHIR)';
+  const p=byId('protocols',e.protocol);
+  if(p&&p.category==='Differentiation')return (p.title||'').replace(/\s*\(.*\)\s*$/,'').replace(/ differentiation( of .*)?$/i,'').trim()||p.title;
+  if(p&&isBulkRun(e))return 'Epiblastoids (bulk collagen)';
+  if(p&&isDropletRun(e))return 'Epiblastoids (droplets)';
+  return p?p.title:''}
+/* day of differentiation on a date. Droplet / bulk runs: the run date is day -4 (epiblastoids at day 0). Otherwise the experiment date is day 0. */
+function diffDay(e,on){if(!e.date)return '';const d=Math.round((parse(on)-parse(e.date))/864e5)-(isDropletRun(e)?4:0);return 'Day '+d}
+function markFixed(e){const today=iso(new Date()),fp=fixProtocol(),cells=(e.cells||[]).length?e.cells:[''];let first=null;
+  const n0=DB.samples.filter(x=>x.experiment===e.id).length;
+  cells.forEach((cid,i)=>{const cl=byId('cells',cid),ch=chanText(channelMap(cid,[]));
+    const s={id:uid(),title:[cl?cl.title:(e.title||'Sample'),diffDay(e,today)].filter(Boolean).join(' · ')+(n0+i?' #'+(n0+i+1):''),
+      type:'Fixed',status:'Fixed',experiment:e.id,cell:cid,diff:diffKind(e),timepoint:diffDay(e,today),fixdate:today,
+      fixprotocol:fp?fp.id:'',fixative:fixShort(fp),used:ch.used,free:ch.free,justFixed:true};
+    DB.samples.push(s);first||=s});
+  save();if(DB.settings?.fixCsv)downloadFixedCsv();refreshMain();openPeek('samples',first.id)}
+/* the fixed-samples file: CSV with ; and UTF-8 BOM so German Excel opens it directly (pandas: pd.read_csv(f, sep=';')) */
+function fixedCsv(){const cols=[['Sample ID',s=>s.title],['Cell line',s=>byId('cells',s.cell)?.title],['Differentiation',s=>s.diff],['Day of differentiation',s=>s.timepoint],
+    ['Fixed on',s=>s.fixdate],['Fixation protocol',s=>byId('protocols',s.fixprotocol)?.title],['Fixation',s=>s.fixative],['Channels taken',s=>s.used],['Free channels',s=>s.free],
+    ['Condition',s=>s.condition],['Stains',s=>(s.stains||[]).map(id=>byId('reagents',id)?.title).filter(Boolean).join(', ')],['Status',s=>s.status],['Storage location',s=>s.location],
+    ['Experiment',s=>byId('experiments',s.experiment)?.title],['Image folder / link',s=>s.images],['Notes',s=>s.notes]];
+  const q=v=>{v=v==null?'':String(v);return /[;"\n\r]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+  const rows=DB.samples.filter(s=>s.type==='Fixed').sort((a,b)=>(b.fixdate||'').localeCompare(a.fixdate||''));
+  return '﻿'+[cols.map(c=>c[0]),...rows.map(s=>cols.map(c=>c[1](s)))].map(r=>r.map(q).join(';')).join('\r\n')}
+function downloadFixedCsv(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([fixedCsv()],{type:'text/csv;charset=utf-8'}));
+  a.download='WellPlanned_fixed_samples.csv';document.body.appendChild(a);a.click();a.remove()}
 function reagentByName(n){const l=n.toLowerCase();return DB.reagents.find(r=>(r.title||'').toLowerCase()===l)||DB.reagents.find(r=>(r.title||'').toLowerCase().startsWith(l.split(' ')[0]))}
 function planIcs(e){
   const esc2=t=>String(t).replace(/[\\;,]/g,m=>'\\'+m).replace(/\n/g,'\\n'), stamp=new Date().toISOString().replace(/[-:]/g,'').slice(0,15)+'Z';
@@ -1011,6 +1070,10 @@ function tablePage(c){
     if(cur)rows=rows.filter(r=>r[s.tabsBy]===cur);}
   return `<div class="page"><div class="pico">${s.icon}</div><h1>${s.label}</h1>
    ${tabs}<div class="toolbar"><button class="btn pri" data-new="${c}">+ New ${s.one}</button><span class="hint">Click a row to open it.</span></div>
+   ${c==='samples'?`<div class="callout c-blue"><span>🧊</span><div style="flex:1"><b>Fixed samples file</b> · ${DB.samples.filter(x=>x.type==='Fixed').length} fixed samples. In an experiment, click <b>🧊 Fixed today</b> to add one. Everything is saved in this browser at once.
+     <div style="margin-top:6px"><button class="btn" id="fixcsv">⬇ Download fixed samples (Excel / CSV)</button>
+     <label style="margin-left:10px"><input type="checkbox" id="fixauto" ${DB.settings?.fixCsv?'checked':''}> Also download the file each time I mark something fixed</label></div>
+     <div class="hint">Opens in Excel. In Python: <code>pd.read_csv("WellPlanned_fixed_samples.csv", sep=";")</code></div></div></div>`:''}
    ${c==='microscopes'?`<div class="callout c-blue"><span>🔬</span><div>Your microscopes, their objectives and channels. When you plan an experiment you pick the microscope here, and then the objective from its list. ${DB.microscopes.length?'':'<b>Tip:</b> load the prepared list with “Import backup” (file <i>WellPlanned_import_microscopes.json</i>).'} <a href="${BOOKING_URL}" target="_blank" rel="noopener">Booking calendar ↗</a></div></div>`:''}
    <div class="tblwrap"><table><thead><tr>${cols.map(f=>`<th>${esc(f.l)}</th>`).join('')}</tr></thead><tbody>
    ${rows.map(r=>`<tr class="row" data-open="${c}:${r.id}">${cols.map((f,i)=>`<td class="${i?'':'ttl'}">${i?cell(f,r):'📄 '+esc(r.title||'Untitled')}</td>`).join('')}</tr>`).join('')||`<tr><td class="empty" colspan="${cols.length}">Empty. Click “+ New” to add one.</td></tr>`}
@@ -1057,7 +1120,16 @@ function openPeek(c,id){
   if(c==='experiments'){const ss=DB.samples.filter(x=>x.experiment===id);
     extra+=`<div class="callout c-blue"><span>🧊</span><div style="flex:1"><b>Samples from this experiment</b>
       ${ss.length?`<ul class="plain">${ss.map(x=>`<li><a href="#" data-peek="samples:${x.id}">${esc(x.title||'Untitled')}</a> ${tag(x.status)}${x.location?` <span class="hint">· ${esc(x.location)}</span>`:''}</li>`).join('')}</ul>`:'<div class="hint">None yet. Add the fixed samples so you can find them (and their images) later.</div>'}
-      <div style="margin-top:6px"><button class="btn" id="newsample">+ Add a sample</button></div></div></div>`}
+      <div style="margin-top:6px"><button class="btn pri" id="fixnow" title="Saves a fixed sample for each cell line of this experiment">🧊 Fixed today</button> <button class="btn" id="newsample">+ Add a sample</button></div>
+      <div class="hint">“Fixed today” saves the sample right away with cell line, differentiation, day and free channels.</div></div></div>`}
+  if(c==='samples'&&r.type==='Fixed'){const m=channelMap(r.cell,r.stains),ct=chanText(m),fp=byId('protocols',r.fixprotocol);
+    if(r.justFixed)extra+=`<div class="callout c-ok"><span>✅</span><div style="flex:1"><b>Saved as a fixed sample.</b> Check the day and the channels below.
+      <div style="margin-top:6px">Did you fix differently this time? Write it under <i>Fixation</i>.${fp?` If the protocol itself has changed, <a href="#" data-peek="protocols:${fp.id}">update “${esc(fp.title)}”</a>.`:' There is no fixation protocol yet: add one under Protocols (category Fixation).'}</div>
+      <div style="margin-top:6px"><button class="btn" id="fixok">OK, looks right</button></div></div></div>`;
+    extra+=`<div class="callout"><span>🌈</span><div style="flex:1"><b>Channels</b> <span class="hint">· from the cell line's fluorescent markers${(r.stains||[]).length?' and the stains':''}</span>
+      <table class="mini"><tr><th>Channel</th><th>Taken by</th></tr>${CHANNELS.map(ch=>{const t=m.taken.filter(x=>x.k===ch.k);return `<tr><td>${ch.l}</td><td>${t.length?t.map(x=>esc(x.what)).join(', '):'<span class="hint">free</span>'}</td></tr>`}).join('')}</table>
+      ${m.unknown.length?`<div class="hint" style="margin-top:4px">⚠️ I don't know the colour of: ${m.unknown.map(esc).join(', ')}. Write it in the cell line's <i>Fluorescent markers</i> (e.g. “SOX2-mEGFP”) ${byId('cells',r.cell)?`<a href="#" data-peek="cells:${r.cell}">open the cell line</a>`:''} or type it into the channel fields yourself.</div>`:''}
+      ${(ct.used!==(r.used||'')||ct.free!==(r.free||''))?`<div style="margin-top:6px"><button class="btn" id="chanupd">Put this into “Channels taken / Free channels”</button></div>`:''}</div></div>`}
   if(c==='samples'&&r.images){const web=/^https?:\/\//i.test(r.images.trim());
     extra+=`<div class="callout"><span>🖼️</span><div style="flex:1;min-width:0"><b>Images</b><div style="overflow-wrap:anywhere">${esc(r.images)}</div>
       <div style="margin-top:6px">${web?`<a class="btn" href="${esc(r.images.trim())}" target="_blank" rel="noopener">Open ↗</a> `:''}<button class="btn" id="copyimg">Copy ${web?'link':'path'}</button></div>
@@ -1102,6 +1174,9 @@ function openPeek(c,id){
     DB.splits.push(sp);syncCell(id);save();refreshMain();openPeek('splits',sp.id)};
   if($('#newsample'))$('#newsample').onclick=()=>{const n=DB.samples.filter(x=>x.experiment===id).length+1;
     newRow('samples',{title:(r.title||'Sample')+' #'+n,type:'Fixed',status:'Fixed',experiment:id,cell:(r.cells||[])[0]||'',fixdate:r.date||''})};
+  if($('#fixnow'))$('#fixnow').onclick=()=>markFixed(r);
+  if($('#fixok'))$('#fixok').onclick=()=>{delete r.justFixed;save();openPeek(c,id)};
+  if($('#chanupd'))$('#chanupd').onclick=()=>{const ct=chanText(channelMap(r.cell,r.stains));r.used=ct.used;r.free=ct.free;save();refreshMain();openPeek(c,id)};
   if($('#copyimg'))$('#copyimg').onclick=()=>{const b=$('#copyimg');navigator.clipboard.writeText(r.images.trim()).then(()=>{b.textContent='Copied ✓'},()=>{b.textContent='Copy failed, select the text above'})};
   if($('#thumbfile'))$('#thumbfile').onchange=e=>{const f=e.target.files[0];if(f)makeThumb(f).then(d=>{const old=r.thumb;r.thumb=d;
       try{localStorage.setItem(STORE_KEY,JSON.stringify(DB))}catch(err){r.thumb=old;$('#thumbmsg').textContent='The browser storage is full, so the preview was not saved. Remove some previews or keep only the image link.';return}
@@ -1142,6 +1217,8 @@ function bindMain(){
     DB.todos.push({id:uid(),title:kn.value.trim(),status:'Open',source:'Manual',kind:'Watch out'});save();refreshMain();const n=$('#keepnew');if(n)n.focus()};
   const tn=$('#todonew');if(tn)tn.onkeydown=e=>{if(e.key!=='Enter'||!tn.value.trim())return;const day=$('#tododay').value;
     DB.todos.push({id:uid(),title:tn.value.trim(),status:'Open',source:'Manual',due:day});save();refreshMain();const n=$('#todonew');if(n)n.focus();if($('#tododay'))$('#tododay').value=day};
+  const fc=$('#fixcsv');if(fc)fc.onclick=downloadFixedCsv;
+  const fa=$('#fixauto');if(fa)fa.onchange=()=>{(DB.settings||={}).fixCsv=fa.checked;save()};
   m.querySelectorAll('[data-newday]').forEach(el=>el.onclick=()=>newRow('experiments',{date:el.dataset.newday}));
   m.querySelectorAll('[data-newev]').forEach(el=>el.onclick=()=>newRow('myevents',{date:el.dataset.newev,kind:'Other'}));
   if(view==='search')bindSearch();
