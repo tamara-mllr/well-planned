@@ -148,6 +148,9 @@ td.ttl{font-weight:500}
 .restock{border:0;background:none;cursor:pointer;color:#15803d;font-size:12px;padding:0 4px}
 .restock:hover{text-decoration:underline}
 .flagadd{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.olink{white-space:nowrap;font-weight:500}
+.urlin{display:flex;gap:6px;align-items:center;flex:1;min-width:0}.urlin input{flex:1;min-width:0}
+.flagadd input.oqty,input.oqty{width:64px;min-width:0;max-width:80px;flex:0 0 64px;border:1px solid var(--line,#e5e2ea);border-radius:6px;padding:2px 6px;font:inherit}
 .flagadd input{flex:1;min-width:180px;max-width:320px;border:1px dashed #c4b5fd;border-radius:999px;padding:3px 12px;background:rgba(255,255,255,.7);font-size:13px}
 .flagadd select{border:1px solid #d9ccf7;border-radius:999px;background:rgba(255,255,255,.7);padding:2px 8px;font-size:13px}
 ul.plain{margin:4px 0;padding-left:20px}
@@ -334,7 +337,7 @@ const SCHEMA = {
     {k:'time',t:'text',l:'Time',ph:'e.g. 15:00 (optional)'},
     {k:'kind',t:'select',l:'Kind',o:['Birthday','Talk / seminar','Meeting','Lab event','Holiday','Other']},
     {k:'notes',t:'long',l:'Notes'}]},
-  reagents:{label:'Reagents & stocks',icon:'🧴',one:'reagent',tabsBy:'type',cols:['title','type','status','conc','dilution','location','expires'],fields:[
+  reagents:{label:'Reagents & stocks',icon:'🧴',one:'reagent',tabsBy:'type',cols:['title','type','status','supplier','catno','pack','url','location'],fields:[
     {k:'title',t:'text',l:'Reagent'},
     {k:'type',t:'select',l:'Type',o:['Primary antibody','Secondary antibody','Dye / stain','Chemical / buffer','Medium / supplement','Drug / treatment','Plasmid / virus','Kit','Consumable']},
     {k:'status',t:'select',l:'Stock',o:['OK','Low','Out','Make new']},
@@ -343,8 +346,15 @@ const SCHEMA = {
     {k:'target',t:'text',l:'Target',ph:'antibodies'},
     {k:'host',t:'text',l:'Host species',ph:'antibodies'},
     {k:'fluor',t:'text',l:'Fluorophore',ph:'e.g. Alexa 488'},
-    {k:'supplier',t:'text',l:'Supplier'},
+    {k:'supplier',t:'text',l:'Order from',ph:'e.g. Thermo Fisher, STEMCELL'},
     {k:'catno',t:'text',l:'Catalogue no.'},
+    {k:'product',t:'text',l:'Exact product name',ph:'as written in the shop'},
+    {k:'pack',t:'text',l:'Pack size',ph:'e.g. 500 ml, 1 mg'},
+    {k:'url',t:'url',l:'Order link',ph:'https://...'},
+    {k:'price',t:'text',l:'Price (last seen)',ph:'e.g. 52,75 € (Dec 2026)'},
+    {k:'ordernote',t:'text',l:'Order note',ph:'other sizes, promo code, ...'},
+    {k:'order',t:'number',l:'On order list (how many)'},
+    {k:'orderedAt',t:'date',l:'Last ordered'},
     {k:'lot',t:'text',l:'Lot'},
     {k:'location',t:'text',l:'Location'},
     {k:'expires',t:'date',l:'Expires'},
@@ -615,6 +625,7 @@ function sidebar(){
     ${item('search','🔎','Find in lab book')}
     ${item('week','📅','This week')}
     ${item('paper','📝','Paper')}
+    ${item('order','🛒','Order list'+(orderList().length?` <span class="hint">${orderList().length}</span>`:''))}
     <div class="sbsec">Databases</div>
     ${Object.entries(SCHEMA).map(([k,s])=>item(k,s.icon,s.label)).join('')}
     <div class="sbsec">Links</div>
@@ -628,7 +639,7 @@ function sidebar(){
   $('#search').oninput=e=>runSearch(e.target.value);
   $('#exp').onclick=exportData; $('#imp').onclick=()=>$('#importfile').click();
 }
-function pageHtml(){return view==='search'?searchPage():view==='week'?weekPage():view==='paper'?paperPage():tablePage(view)}
+function pageHtml(){return view==='search'?searchPage():view==='week'?weekPage():view==='paper'?paperPage():view==='order'?orderPage():tablePage(view)}
 function render(){sidebar(); $('#main').innerHTML = pageHtml(); bindMain(); if(view==='paper')listFiles()}
 
 /* ============ Week page ============ */
@@ -692,7 +703,9 @@ function stockBox(short){
   const flagged=DB.reagents.filter(r=>SHORT.includes(r.status)&&!short.has(r.id))
     .sort((a,b)=>(b.flaggedAt||'').localeCompare(a.flaggedAt||'')||(a.title||'').localeCompare(b.title||''));
   const ctl=r=>` <select class="stsel" data-stset="${r.id}" aria-label="Stock">${SHORT.map(o=>`<option ${r.status===o?'selected':''}>${o}</option>`).join('')}</select><button class="restock" data-restock="${r.id}" title="Back in stock (sets Stock to OK)">✓ Restocked</button>`;
-  const item=(r,extra)=>`<li><a href="#" data-open="reagents:${r.id}">${esc(r.title||'Untitled')}</a>${ctl(r)}${extra||''}${r.flaggedAt?` <span class="hint">· flagged ${nice(r.flaggedAt)}${r.flagFrom?' by '+esc(r.flagFrom):''}</span>`:''}</li>`;
+  const cart=r=>r.order>0?` <button class="restock" data-v2="order" title="Open the order list">🛒 ${r.order}× on order list</button>`
+    :r.orderedAt&&r.orderedAt>=(r.flaggedAt||'')?` <span class="hint">· ordered ${nice(r.orderedAt)}</span>`:` <button class="restock" data-addorder="${r.id}" title="Put on the order list">🛒 Order</button>`;
+  const item=(r,extra)=>`<li><a href="#" data-open="reagents:${r.id}">${esc(r.title||'Untitled')}</a>${ctl(r)}${cart(r)}${extra||''}${r.flaggedAt?` <span class="hint">· flagged ${nice(r.flaggedAt)}${r.flagFrom?' by '+esc(r.flagFrom):''}</span>`:''}</li>`;
   const any=short.size||flagged.length, msg=flagMsg;flagMsg='';
   return `<div class="callout ${any?'warn':'c-ok'}"><span>${any?'⚠️':'✅'}</span><div style="flex:1;min-width:0"><b>Stocks</b>
     ${short.size?`<div class="sth">Needed this week</div><ul class="plain">${[...short.values()].map(({r,ex})=>item(r,` <span class="hint">· for ${esc(ex.join(', '))}</span>`)).join('')}</ul>`
@@ -701,7 +714,8 @@ function stockBox(short){
     <div class="flagadd"><input id="flagname" list="flaglist" placeholder="+ Flag a reagent (type to search)" autocomplete="off">
       <select id="flagst" aria-label="Stock">${SHORT.map(o=>`<option>${o}</option>`).join('')}</select><button class="btn" id="flaggo">Flag</button></div>
     <datalist id="flaglist">${DB.reagents.slice().sort((a,b)=>(a.title||'').localeCompare(b.title||'')).map(r=>`<option value="${esc(r.title||'')}">${esc([r.type,r.status].filter(Boolean).join(' · '))}</option>`).join('')}</datalist>
-    <div class="hint" id="flagmsg">${esc(msg)}</div></div></div>`}
+    <div class="hint" id="flagmsg">${esc(msg)}</div>
+    <div style="margin-top:8px"><button class="btn" data-v2="order">🛒 Order list${orderList().length?` (${orderList().length})`:''}</button></div></div></div>`}
 /* heads-ups ("Things to keep in mind", also the ones imported from Slack/email) that say a reagent is running out
    flag that reagent automatically. Each heads-up is only used once (t.stockFlag), so "Restocked" is not undone later. */
 const STOCK_OUT=/\b(out of stock|used up|empty|all gone|none left|nothing left|ran out|run out|aufgebraucht|leer)\b|last\b.{0,30}\b(aliquot|vial|bottle|tube|stock)s?\b.{0,15}\bused/i,
@@ -723,6 +737,67 @@ function stockFromHeadsUps(){
     if(!SHORT.includes(r.status)||st==='Out'||(st==='Make new'&&r.status==='Low'))r.status=st;
     r.flaggedAt=iso(new Date());r.flagFrom=[t.from,t.source].filter(Boolean)[0]||'heads-up';t.stockFlag=r.id})}
 let flagMsg='';
+/* ============ Order list ============
+   r.order = how many to order (a number on the reagent). "Mark all as ordered" moves it to r.orderedAt (date) and r.orderedQty.
+   Catalogue no., pack size and link come from the reagent itself, so they only have to be typed once. */
+function safeUrl(v){return /^https?:\/\/\S+$/i.test(String(v||'').trim())}
+function orderList(){return DB.reagents.filter(r=>Number(r.order)>0).sort((a,b)=>(a.supplier||'').localeCompare(b.supplier||'')||(a.title||'').localeCompare(b.title||''))}
+const ORDER_INTRO='Hallo,\n\nkönntest du diese Sachen für uns bestellen?\n\nVielen Dank schon mal!';
+function orderLine(r){const det=[r.supplier,r.catno,r.pack].filter(Boolean).join(' · ');return `${r.order}x ${r.title}${det?' ('+det+')':''}${safeUrl(r.url)?'\n   '+r.url.trim():''}`}
+function orderText(){const intro=((DB.settings||{}).orderIntro??ORDER_INTRO).trim();return [intro,'',...orderList().map(orderLine)].join('\n').trim()}
+function orderMailto(){return 'mailto:?subject='+encodeURIComponent('Bestellung')+'&body='+encodeURIComponent(orderText())}
+let orderMsg='';
+function orderPage(){
+  const list=orderList(), msg=orderMsg;orderMsg='';
+  const low=DB.reagents.filter(r=>SHORT.includes(r.status)&&!(Number(r.order)>0)&&!(r.orderedAt&&r.orderedAt>=(r.flaggedAt||'')));
+  const recent=DB.reagents.filter(r=>r.orderedAt&&!(Number(r.order)>0)).sort((a,b)=>b.orderedAt.localeCompare(a.orderedAt)||(a.title||'').localeCompare(b.title||'')).slice(0,20);
+  const missing=list.filter(r=>!r.catno||!safeUrl(r.url));
+  const intro=(DB.settings||{}).orderIntro??ORDER_INTRO;
+  const urlCell=r=>safeUrl(r.url)?`<a class="olink" href="${esc(r.url.trim())}" target="_blank" rel="noopener" title="${esc(r.url)}">Order ↗</a>`:'';
+  return `<div class="page wide"><div class="pico">🛒</div><h1>Order list</h1>
+  <div class="sub">Collect what needs ordering, then copy everything into one email. Catalogue numbers and links come from “Reagents & stocks”, so you only type them once.</div>
+  <div class="flagadd"><input id="ordname" list="ordlist" placeholder="+ Add a reagent (type to search)" autocomplete="off"><input id="ordqty" type="number" min="1" value="1" class="oqty" aria-label="How many"><button class="btn" id="ordgo">Add</button></div>
+  <datalist id="ordlist">${DB.reagents.slice().sort((a,b)=>(a.title||'').localeCompare(b.title||'')).map(r=>`<option value="${esc(r.title||'')}">${esc([r.supplier,r.catno].filter(Boolean).join(' · '))}</option>`).join('')}</datalist>
+  <div class="hint" id="ordmsg">${esc(msg)}</div>
+  <div class="tblwrap"><table><thead><tr><th>How many</th><th>Reagent</th><th>Order from</th><th>Catalogue no.</th><th>Pack size</th><th>Price</th><th>Link</th><th></th></tr></thead><tbody>
+  ${list.map(r=>`<tr><td><input type="number" min="0" class="oqty" data-oq="${r.id}" value="${esc(r.order)}" aria-label="How many"></td>
+    <td class="ttl"><a href="#" data-open="reagents:${r.id}">${esc(r.title||'Untitled')}</a>${r.ordernote?`<div class="hint">${esc(r.ordernote)}</div>`:''}</td>
+    <td>${esc(r.supplier||'')}</td><td>${esc(r.catno||'')}</td><td>${esc(r.pack||'')}</td><td>${esc(r.price||'')}</td><td>${urlCell(r)}</td>
+    <td><button class="ghost" data-orm="${r.id}" title="Take off the list">×</button></td></tr>`).join('')||`<tr><td class="empty" colspan="8">Nothing on the list. Add a reagent above, or click “🛒 Order” next to a reagent in the Stocks box.</td></tr>`}
+  </tbody></table></div>
+  ${missing.length?`<div class="hint">⚠️ No catalogue no. or link yet for: ${missing.map(r=>`<a href="#" data-open="reagents:${r.id}">${esc(r.title)}</a>`).join(', ')}. Click the name to add it.</div>`:''}
+  ${low.length?`<div class="callout warn"><span>⚠️</span><div><b>Running low, not on the list yet</b><ul class="plain">${low.map(r=>`<li><a href="#" data-open="reagents:${r.id}">${esc(r.title||'Untitled')}</a> ${tag(r.status)} <button class="restock" data-addorder="${r.id}">🛒 Add to list</button></li>`).join('')}</ul></div></div>`:''}
+  ${list.length?`<h2>✉️ Email text</h2>
+  <div class="lbl">Greeting (saved for next time)</div><textarea class="block" id="ordintro" style="min-height:90px">${esc(intro)}</textarea>
+  <div class="lbl">Ready to paste</div><textarea class="block" id="ordtext" readonly style="min-height:220px">${esc(orderText())}</textarea>
+  <div class="toolbar"><button class="btn pri" id="ordcopy">Copy text</button><a class="btn" id="ordmail" href="${esc(orderMailto())}">Open in email app</a><button class="btn" id="orddone" title="Saves today as “Last ordered” and empties the list">✓ Mark all as ordered</button></div>`:''}
+  ${recent.length?`<h2>🕘 Recently ordered</h2><div class="tblwrap"><table><thead><tr><th>Ordered</th><th>Reagent</th><th>How many</th><th>Catalogue no.</th><th>Link</th><th></th></tr></thead><tbody>
+    ${recent.map(r=>`<tr><td>${esc(nice(r.orderedAt))}</td><td class="ttl"><a href="#" data-open="reagents:${r.id}">${esc(r.title||'Untitled')}</a></td><td>${esc(r.orderedQty||'')}</td><td>${esc(r.catno||'')}</td><td>${urlCell(r)}</td>
+      <td><button class="ghost" data-reorder="${r.id}">Order again</button></td></tr>`).join('')}</tbody></table></div>`:''}
+  </div>`}
+/* re-draw page and sidebar (the sidebar shows how many are on the list) but keep the scroll position */
+function rerender(){const y=$('#main').scrollTop;render();$('#main').scrollTop=y}
+function bindOrder(m){
+  m.querySelectorAll('[data-v2]').forEach(el=>el.onclick=()=>{view=el.dataset.v2;q='';render()});
+  const setQty=(id,n)=>{const r=byId('reagents',id);if(!r)return null;r.order=n>0?n:'';save();return r};
+  m.querySelectorAll('[data-addorder]').forEach(el=>el.onclick=()=>{const r=setQty(el.dataset.addorder,Math.max(1,Number(byId('reagents',el.dataset.addorder)?.order)||0));if(r){orderMsg=`${r.title} is on the order list.`;flagMsg=orderMsg}rerender()});
+  m.querySelectorAll('[data-reorder]').forEach(el=>el.onclick=()=>{const r=byId('reagents',el.dataset.reorder);if(!r)return;setQty(r.id,Number(r.orderedQty)||1);orderMsg=`${r.title} is on the order list again.`;rerender()});
+  m.querySelectorAll('[data-oq]').forEach(el=>el.onchange=()=>{setQty(el.dataset.oq,Math.round(Number(el.value))||0);rerender()});
+  m.querySelectorAll('[data-orm]').forEach(el=>el.onclick=()=>{setQty(el.dataset.orm,0);rerender()});
+  const inp=$('#ordname'),go=$('#ordgo');
+  if(inp&&go){const add=()=>{const v=inp.value.trim();if(!v){inp.focus();return}
+      let r=DB.reagents.find(x=>(x.title||'').trim().toLowerCase()===v.toLowerCase()),isNew=!r;
+      if(isNew){r={id:uid(),title:v,status:'OK'};DB.reagents.push(r)}
+      r.order=(Number(r.order)||0)+Math.max(1,Math.round(Number($('#ordqty').value))||1);save();
+      orderMsg=isNew?`“${v}” was not in your reagents, so it was added there. Click its name to add the catalogue no. and link.`:`${r.title}: ${r.order}x on the list.`;
+      rerender();const n=$('#ordname');if(n)n.focus()};
+    go.onclick=add;inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();add()}}}
+  const intro=$('#ordintro');if(intro)intro.oninput=()=>{(DB.settings||={}).orderIntro=intro.value;save();$('#ordtext').value=orderText();$('#ordmail').href=orderMailto()};
+  const cp=$('#ordcopy');if(cp)cp.onclick=()=>{const t=$('#ordtext'),ok=()=>{$('#ordmsg').textContent='Copied. Paste it into your email.'};
+    (navigator.clipboard?navigator.clipboard.writeText(t.value):Promise.reject()).then(ok).catch(()=>{t.select();try{document.execCommand('copy');ok()}catch(e){$('#ordmsg').textContent='Could not copy: select the text and press Ctrl+C.'}})};
+  const dn=$('#orddone');if(dn)dn.onclick=()=>{const today=iso(new Date()),l=orderList();l.forEach(r=>{r.orderedAt=today;r.orderedQty=r.order;r.order=''});
+    orderMsg=`${l.length} reagent${l.length===1?'':'s'} marked as ordered today. They are under “Recently ordered”.`;save();rerender()};
+}
 function bindStocks(m){
   m.querySelectorAll('[data-stset]').forEach(el=>el.onchange=()=>{const r=byId('reagents',el.dataset.stset);if(!r)return;r.status=el.value;r.flaggedAt=iso(new Date());delete r.flagFrom;save();refreshMain()});
   m.querySelectorAll('[data-restock]').forEach(el=>el.onclick=()=>{const r=byId('reagents',el.dataset.restock);if(!r)return;r.status='OK';delete r.flaggedAt;delete r.flagFrom;flagMsg=`${r.title} is back to OK.`;save();refreshMain()});
@@ -919,6 +994,7 @@ function cell(f,r){
   if(f.t==='date')return esc(nice(v));
   if(f.t==='rel')return link(f.c,v);
   if(f.t==='long')return esc(lines(v).join(' · '));
+  if(f.t==='url')return safeUrl(v)?`<a class="olink" href="${esc(v)}" target="_blank" rel="noopener" title="${esc(v)}">Order ↗</a>`:esc(v);
   if(f.t==='thumb')return v?`<img class="thumb" src="${esc(v)}" alt="">`:'';
   if(f.t==='rels'){const a=v||[];return a.slice(0,3).map(id=>link(f.c,id)).join('')+(a.length>3?`<span class="hint">+${a.length-3} more</span>`:'')}
   return esc(v);
@@ -956,7 +1032,8 @@ function openPeek(c,id){
     else if(f.t==='thumb')input=`<div>${r.thumb?`<img class="thumbbig" src="${esc(r.thumb)}" alt="Preview of ${esc(r.title||'sample')}">`:''}
         <label class="btn" style="cursor:pointer">${r.thumb?'Replace':'+ Add'} preview<input type="file" id="thumbfile" accept="image/png,image/jpeg,image/webp,image/gif" hidden></label>
         ${r.thumb?'<button class="ghost" id="thumbdel">Remove</button>':''}<div class="hint" id="thumbmsg">A small PNG/JPG snapshot (e.g. a max projection saved from Fiji). It is shrunk to a thumbnail; the real images stay in your image folder.</div></div>`;
-    else input=`<input data-f="${f.k}" type=""${f.t==='date'?'date':f.t==='number'?'number':'text'}" value="${esc(r[f.k])}" placeholder="${esc(f.ph||'Empty')}">`;
+    else if(f.t==='url')input=`<div class="urlin"><input data-f="${f.k}" type="url" value="${esc(r[f.k])}" placeholder="${esc(f.ph||'Empty')}">${safeUrl(r[f.k])?`<a class="btn" href="${esc(r[f.k])}" target="_blank" rel="noopener">Open ↗</a>`:''}</div>`;
+    else input=`<input data-f="${f.k}" type="${f.t==='date'?'date':f.t==='number'?'number':'text'}" value="${esc(r[f.k])}" placeholder="${esc(f.ph||'Empty')}">`;
     return `<div class="prop"><label>${esc(f.l)}</label>${input}</div>`}).join('');
   const longs=s.fields.filter(f=>f.t==='long'&&!(c==='protocols'&&f.k==='steps')).map(f=>`<div class="lbl">${esc(f.l)}</div><textarea class="block" data-f="${f.k}" style="${f.tall?'min-height:420px':''}" placeholder="${esc(f.ph||'')}">${esc(r[f.k])}</textarea>`).join('');
   let extra='';
@@ -1048,10 +1125,10 @@ function newRow(c,extra={}){const r={id:uid(),title:'',...extra};if(c==='experim
 
 function bindMain(){
   const m=$('#main');
-  m.querySelectorAll('[data-open]').forEach(el=>el.onclick=e=>{e.preventDefault();const [c,id]=el.dataset.open.split(':');openPeek(c,id)});
+  m.querySelectorAll('[data-open]').forEach(el=>el.onclick=e=>{if(e.target.closest('a[target="_blank"]'))return;e.preventDefault();const [c,id]=el.dataset.open.split(':');openPeek(c,id)});
   m.querySelectorAll('[data-new]').forEach(el=>el.onclick=()=>{const c=el.dataset.new, s=SCHEMA[c];newRow(c,s.tabsBy&&tabSel[c]?{[s.tabsBy]:tabSel[c]}:{})});
   m.querySelectorAll('[data-tab]').forEach(el=>el.onclick=()=>{const i=el.dataset.tab.indexOf(':');tabSel[el.dataset.tab.slice(0,i)]=el.dataset.tab.slice(i+1);refreshMain()});
-  bindStocks(m);
+  bindStocks(m);bindOrder(m);
   m.querySelectorAll('[data-todo]').forEach(el=>el.onchange=()=>{const t=byId('todos',el.dataset.todo);if(!t)return;t.status=el.checked?'Done':'Open';save();refreshMain()});
   const pf=$('#paperfile');if(pf)pf.onchange=async()=>{const f=pf.files[0];if(!f)return;await fileStore('readwrite',st=>st.put({id:uid(),name:f.name,added:new Date().toISOString(),blob:f}));pf.value='';listFiles()};
   const pn=$('#papernew');if(pn)pn.onkeydown=e=>{if(e.key!=='Enter'||!pn.value.trim())return;const sec=$('#papersec').value.trim();
