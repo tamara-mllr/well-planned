@@ -113,6 +113,8 @@ table.mini{border-collapse:collapse;margin-top:6px;font-size:13px;width:100%}tab
 .myev.k-talk{background:#3a2610;color:#fdba74;border-left-color:var(--orange-s)}
 .myev.k-meet{background:#132447;color:#93c5fd;border-left-color:var(--blue-s)}
 .myev.k-lab{background:#0f2e1b;color:#86efac;border-left-color:var(--green-s)}
+.myev.k-log{background:#1f1f24;color:#d4d4d8;border-left-color:#71717a}
+.logq{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 4px}.logq #logq{flex:1 1 260px}.logq select,.logq input[type=date]{width:auto}
 .myev.k-hol{background:#3a320c;color:#fde047;border-left-color:var(--yellow-s)}
 .mc{font-size:12px;line-height:1.3;background:#0d2e2b;border-left:3px solid #14b8a6;border-radius:6px;padding:4px 6px;cursor:pointer;overflow-wrap:anywhere;color:#5eead4}
 .mc:hover{background:#12403b}
@@ -263,6 +265,8 @@ const COLORS = {Planned:'blue',Running:'yellow',Done:'green',Cancelled:'gray','D
   Fixed:'blue',Stained:'pink',Imaged:'purple',Analysed:'green','Used up':'gray','Frozen stock':'purple','Lysate / RNA':'brown'};
 
 /* Each "database" and its properties. t = type: text, date, number, select, long, rel (one link), rels (many links) */
+const LOGKINDS=['Cells discarded','Cells thawed','Cells frozen','Contamination','Equipment / incubator','Stock made','Lab / admin','Other'];
+const LOGICON={'Cells discarded':'🗑️','Cells thawed':'🌡️','Cells frozen':'❄️',Contamination:'🦠','Equipment / incubator':'🔧','Stock made':'🧴','Lab / admin':'🏷️',Other:'📓'};
 const SCHEMA = {
   experiments:{label:'Experiment log',icon:'🧪',one:'experiment',fields:[
     {k:'title',t:'text',l:'Name'},
@@ -276,6 +280,15 @@ const SCHEMA = {
     {k:'controls',t:'long',l:'Controls',ph:'e.g. untreated, secondary-only, single stains for bleed-through...'},
     {k:'deviations',t:'long',l:'Deviations from protocol',ph:'What did you do differently? Why?'},
     {k:'results',t:'long',l:'Results and notes',ph:'Where are the images saved? Segmentation / quantification notes...'}]},
+  /* lab log: things that happened, kept for later (cells thrown away, contamination, incubator problems ...) */
+  lablog:{label:'Lab log',icon:'📓',one:'log entry',tabsBy:'kind',cols:['title','date','kind','cells','notes'],fields:[
+    {k:'title',t:'text',l:'What happened'},
+    {k:'date',t:'date',l:'Date'},
+    {k:'time',t:'text',l:'Time',ph:'e.g. 15:00 (optional)'},
+    {k:'kind',t:'select',l:'Kind',o:LOGKINDS},
+    {k:'cells',t:'rels',l:'Cell lines',c:'cells'},
+    {k:'experiment',t:'rel',l:'Experiment',c:'experiments'},
+    {k:'notes',t:'long',l:'Details',ph:'Why? What exactly? Passage, flask, what you kept frozen, who you told...'}]},
   samples:{label:'Samples',icon:'🧊',one:'sample',tabsBy:'type',cols:['title','thumb','status','cell','condition','fixdate','stains','location'],fields:[
     {k:'title',t:'text',l:'Sample ID'},
     {k:'type',t:'select',l:'Type',o:['Fixed','Frozen stock','Lysate / RNA','Other']},
@@ -660,10 +673,12 @@ function weekPage(){
         ${tag(e.status)}<div class="m">${p?'📘 '+esc(p.title):''}${e.microscope?'<br>🔬 '+esc(e.microscope):''}${e.img&&e.img.objective?' · '+esc(e.img.objective.split('/')[0].trim()):''}${e.plans&&e.plans.length?'<br>'+plansShort(e):''}</div></div>`}).join('');
     /* own events (birthdays, talks ...) */
     const own=DB.myevents.filter(x=>x.date===ds).sort((a,b)=>(a.time||'').localeCompare(b.time||'')).map(x=>`<div class="myev k-${EVKIND[x.kind]||'other'}" data-open="myevents:${x.id}">${EVICON[x.kind]||'📌'} ${x.time?`<span class="evt">${esc(x.time)}</span> `:''}${esc(x.title||'Untitled')}</div>`).join('');
+    /* lab log entries of that day */
+    const logs=DB.lablog.filter(x=>x.date===ds).map(x=>`<div class="myev k-log" data-open="lablog:${x.id}" title="Lab log">${LOGICON[x.kind]||'📓'} ${esc(x.title||'Untitled')}</div>`).join('');
     /* medium changes (auto to-dos from split log and droplet runs) also show in the day column */
     const mcs=DB.todos.filter(t=>t.autoFor&&t.due===ds).map(t=>`<div class="mc ${t.status==='Done'?'done':''}" data-open="todos:${t.id}" title="${esc(t.notes||'')}">💧 ${esc((t.title||'').replace(/^Medium change: /,''))}</div>`).join('');
     return `<div class="day ${ds===today?'today':i>4?'we':''}"><div class="dayh"><b>${d.toLocaleDateString(undefined,{weekday:'short'})}</b>${d.getDate()}.${d.getMonth()+1}.</div>
-      ${evs}${own}${mcs}${cards}<div class="addday"><button class="ghost" data-newday="${ds}" title="New experiment">+ Experiment</button><button class="ghost" data-newev="${ds}" title="New event, e.g. a birthday">+ Event</button></div>
+      ${evs}${own}${logs}${mcs}${cards}<div class="addday"><button class="ghost" data-newday="${ds}" title="New experiment">+ Experiment</button><button class="ghost" data-newev="${ds}" title="New event, e.g. a birthday">+ Event</button></div>
 </div>`}).join('');
 
   // housekeeping checks
@@ -1007,6 +1022,7 @@ function tablePage(c){
   const s=SCHEMA[c], cols=s.cols?s.cols.map(k=>s.fields.find(f=>f.k===k)):s.fields.filter(f=>f.t!=='long').slice(0,6);
   let rows=[...DB[c]], tabs='';
   if(c==='experiments'||c==='splits')rows.sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+  else if(c==='lablog')rows.sort((a,b)=>(b.date||'').localeCompare(a.date||'')||(b.time||'').localeCompare(a.time||''));
   else if(c==='samples')rows.sort((a,b)=>(b.fixdate||'').localeCompare(a.fixdate||'')||(a.title||'').localeCompare(b.title||''));
   else rows.sort((a,b)=>(a.title||'').localeCompare(b.title||''));
   if(s.tabsBy){const f=s.fields.find(f=>f.k===s.tabsBy), cur=tabSel[c]||'';
@@ -1015,11 +1031,24 @@ function tablePage(c){
     if(cur)rows=rows.filter(r=>r[s.tabsBy]===cur);}
   return `<div class="page"><div class="pico">${s.icon}</div><h1>${s.label}</h1>
    ${tabs}<div class="toolbar"><button class="btn pri" data-new="${c}">+ New ${s.one}</button><span class="hint">Click a row to open it.</span></div>
+   ${c==='lablog'?logQuick():''}
    ${c==='microscopes'?`<div class="callout c-blue"><span>🔬</span><div>Your microscopes, their objectives and channels. When you plan an experiment you pick the microscope here, and then the objective from its list. ${DB.microscopes.length?'':'<b>Tip:</b> load the prepared list with “Import backup” (file <i>WellPlanned_import_microscopes.json</i>).'} <a href="${BOOKING_URL}" target="_blank" rel="noopener">Booking calendar ↗</a></div></div>`:''}
    <div class="tblwrap"><table><thead><tr>${cols.map(f=>`<th>${esc(f.l)}</th>`).join('')}</tr></thead><tbody>
    ${rows.map(r=>`<tr class="row" data-open="${c}:${r.id}">${cols.map((f,i)=>`<td class="${i?'':'ttl'}">${i?cell(f,r):'📄 '+esc(r.title||'Untitled')}</td>`).join('')}</tr>`).join('')||`<tr><td class="empty" colspan="${cols.length}">Empty. Click “+ New” to add one.</td></tr>`}
    </tbody></table></div></div>`;
 }
+
+/* quick entry at the top of the lab log: one line, today's date, saved at once */
+function logQuick(){return `<div class="callout"><span>📓</span><div style="flex:1"><b>Log something that happened</b>
+  <div class="logq"><input id="logq" placeholder="e.g. Threw away all cells for the Christmas break" aria-label="What happened">
+  <select id="logqk" aria-label="Kind">${LOGKINDS.map(k=>`<option>${esc(k)}</option>`).join('')}</select>
+  <input id="logqd" type="date" value="${iso(new Date())}" aria-label="Date"><button class="btn pri" id="logqgo">Log it</button></div>
+  <div class="hint">Everything stays here with its date, so you can look it up later (it is also found by “Find in lab book”). Click an entry to add cell lines, an experiment or details.</div></div></div>`}
+function bindLogQuick(){const go=$('#logqgo');if(!go)return;
+  const add=()=>{const t=$('#logq').value.trim();if(!t){$('#logq').focus();return}
+    const r={id:uid(),title:t,kind:$('#logqk').value,date:$('#logqd').value||iso(new Date()),time:new Date().toTimeString().slice(0,5),cells:[]};
+    DB.lablog.push(r);save();refreshMain()};
+  go.onclick=add;$('#logq').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();add()}}}
 
 /* ============ Side peek editor ============ */
 function openPeek(c,id){
@@ -1066,9 +1095,14 @@ function openPeek(c,id){
     extra+=`<div class="callout"><span>🖼️</span><div style="flex:1;min-width:0"><b>Images</b><div style="overflow-wrap:anywhere">${esc(r.images)}</div>
       <div style="margin-top:6px">${web?`<a class="btn" href="${esc(r.images.trim())}" target="_blank" rel="noopener">Open ↗</a> `:''}<button class="btn" id="copyimg">Copy ${web?'link':'path'}</button></div>
       ${web?'':'<div class="hint">Browsers cannot open folders on your computer or the lab server directly. Copy the path and paste it into Explorer / Finder or Fiji.</div>'}</div></div>`}
+  if(c==='lablog'){const cs=(r.cells||[]).map(x=>byId('cells',x)).filter(Boolean),todo=cs.filter(x=>x.status!=='Discarded');
+    if(r.kind==='Cells discarded'&&todo.length)extra=`<div class="callout"><span>🗑️</span><div style="flex:1">${todo.map(x=>esc(x.title||'Untitled')).join(', ')} ${todo.length>1?'are':'is'} still listed as ${esc(todo[0].status||'no status')} in Cell lines.
+      <div style="margin-top:6px"><button class="btn" id="logdiscard">Set ${todo.length>1?'them':'it'} to Discarded</button></div></div></div>`}
+  if(c==='cells'){const lg=DB.lablog.filter(x=>(x.cells||[]).includes(id)).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+    if(lg.length)extra+=`<div class="callout"><span>📓</span><div style="flex:1"><b>Lab log</b><ul class="plain">${lg.slice(0,8).map(x=>`<li><a href="#" data-peek="lablog:${x.id}">${nice(x.date)}</a> · ${LOGICON[x.kind]||''} ${esc(x.title||'Untitled')}</li>`).join('')}</ul></div></div>`}
   if(c==='cells'){const hist=DB.splits.filter(x=>x.cell===id).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
     const since=r.split?Math.round((new Date(iso(new Date()))-parse(r.split))/864e5):null;
-    extra=`<div class="callout"><span>📈</span><div style="flex:1"><b>Splitting</b> ${since!==null?`<span class="hint">· ${since} day${since===1?'':'s'} since last split</span>`:''}
+    extra+=`<div class="callout"><span>📈</span><div style="flex:1"><b>Splitting</b> ${since!==null?`<span class="hint">· ${since} day${since===1?'':'s'} since last split</span>`:''}
       <div style="margin:6px 0"><button class="btn" id="logsplit">+ Log a split today</button></div>
       ${hist.length?`<ul class="plain">${hist.slice(0,6).map(x=>`<li><a href="#" data-peek="splits:${x.id}">${nice(x.date)}</a> · ${esc(x.ratio||'?')}${x.passage!==''&&x.passage!=null?' · P'+esc(x.passage):''}${x.confluence?' · '+esc(x.confluence)+'% confluent':''}</li>`).join('')}</ul>`:'<div class="hint">No splits logged yet. Logging each split (date, ratio, confluence) builds the data for predicting growth later.</div>'}</div></div>`}
   $('#peekin').innerHTML=`<div class="ptop"><span class="hint">${s.icon} ${esc(s.label)}</span>
@@ -1102,6 +1136,7 @@ function openPeek(c,id){
   $('#peekin').querySelectorAll('[data-unlink]').forEach(el=>el.onclick=()=>{const [k,v]=el.dataset.unlink.split(':');r[k]=(r[k]||[]).filter(x=>x!==v);save();refreshMain();openPeek(c,id)});
   $('#close').onclick=closePeek;
   $('#peekin').querySelectorAll('[data-peek]').forEach(el=>el.onclick=e=>{e.preventDefault();const [cc,ii]=el.dataset.peek.split(':');openPeek(cc,ii)});
+  if($('#logdiscard'))$('#logdiscard').onclick=()=>{(r.cells||[]).forEach(x=>{const cl=byId('cells',x);if(cl)cl.status='Discarded'});save();refreshMain();openPeek(c,id)};
   if($('#logsplit'))$('#logsplit').onclick=()=>{const sp={id:uid(),title:(r.title||'Cells')+' split '+nice(iso(new Date())),cell:id,date:iso(new Date()),ratio:r.ratio||'',passage:r.passage!==''&&r.passage!=null?Number(r.passage)+1:'',vessel:r.vessel||''};
     DB.splits.push(sp);syncCell(id);save();refreshMain();openPeek('splits',sp.id)};
   if($('#newsample'))$('#newsample').onclick=()=>{const n=DB.samples.filter(x=>x.experiment===id).length+1;
@@ -1132,7 +1167,7 @@ function bindMain(){
   m.querySelectorAll('[data-open]').forEach(el=>el.onclick=e=>{if(e.target.closest('a[target="_blank"]'))return;e.preventDefault();const [c,id]=el.dataset.open.split(':');openPeek(c,id)});
   m.querySelectorAll('[data-new]').forEach(el=>el.onclick=()=>{const c=el.dataset.new, s=SCHEMA[c];newRow(c,s.tabsBy&&tabSel[c]?{[s.tabsBy]:tabSel[c]}:{})});
   m.querySelectorAll('[data-tab]').forEach(el=>el.onclick=()=>{const i=el.dataset.tab.indexOf(':');tabSel[el.dataset.tab.slice(0,i)]=el.dataset.tab.slice(i+1);refreshMain()});
-  bindStocks(m);bindOrder(m);
+  bindStocks(m);bindOrder(m);bindLogQuick();
   m.querySelectorAll('[data-todo]').forEach(el=>el.onchange=()=>{const t=byId('todos',el.dataset.todo);if(!t)return;t.status=el.checked?'Done':'Open';save();refreshMain()});
   const pf=$('#paperfile');if(pf)pf.onchange=async()=>{const f=pf.files[0];if(!f)return;await fileStore('readwrite',st=>st.put({id:uid(),name:f.name,added:new Date().toISOString(),blob:f}));pf.value='';listFiles()};
   const pn=$('#papernew');if(pn)pn.onkeydown=e=>{if(e.key!=='Enter'||!pn.value.trim())return;const sec=$('#papersec').value.trim();
@@ -1175,6 +1210,9 @@ function snippet(text,terms){const t=String(text).replace(/\s+/g,' '),l=t.toLowe
    Works offline: words are matched with lab synonyms (FOXA2 = HNF3B, nuclei = DAPI/Hoechst, ...),
    word endings (droplet = droplets) and small typos. Rare words count more than common ones. */
 const SYN=[
+  ['discarded','discard','threw away','thrown away','throw away','threw','thrown','bleached','killed','got rid'],
+  ['contamination','contaminated','mycoplasma','myco','bacteria','fungus','yeast'],
+  ['christmas','xmas','holiday','holidays','winter break'],
   ['staining','stain','stained','immunostaining','immunofluorescence','if','antibody','antibodies','ab','primary antibody','secondary antibody'],
   ['imaging','image','images','imaged','microscopy','microscope','confocal','spinning disk','widefield','live imaging','time-lapse','timelapse'],
   ['droplet','droplets','microfluidic','microfluidics','encapsulation','hfe','chip'],
@@ -1250,7 +1288,7 @@ function sMatch(con,parts){let best=null;
   if(!best&&con.fuzzy){for(const p of parts){const tok=p.n.split(/[^\p{L}\p{N}]+/u).find(t=>t.length>=4&&editDist1(t,con.word));if(tok){best={w:p.w*.7,p,v:tok};break}}}
   return best}
 const S_GROUPS=[
-  {h:'🧪 Did I do this before?',sub:'Past experiments and samples, most similar first',cs:['experiments','samples']},
+  {h:'🧪 Did I do this before?',sub:'Past experiments, samples and lab log entries, most similar first',cs:['experiments','samples','lablog']},
   {h:'🧰 What is available',sub:'Antibodies, stains and other reagents, protocols, cell lines and microscopes',cs:['reagents','protocols','cells','microscopes']},
   {h:'🗂️ Also mentioned in',sub:'',cs:['todos','splits','myevents']}];
 let sMore={};
